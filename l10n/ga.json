@@ -104,6 +104,7 @@
     "Load high resolution image on zoom" : "Íoslódáil an pictiúr i réiteach ard ar an súmáil",
     "Always load high resolution image (not recommended)" : "Luchtaigh íomhá ardtaifeach i gcónaí (ní mholtar é)",
     "Never load high resolution image" : "Ná lódáil íomhá ardtaifeach riamh",
+    "Skip high resolution image for RAW files" : "Scipeáil íomhá ardtaifigh i bhfabhar comhaid RAW",
     "Enable HDR display" : "Cumasaigh taispeáint HDR",
     "Logged in as {user}" : "Logáilte isteach mar {user}",
     "Device Folders" : "Fillteáin Ghléis",
