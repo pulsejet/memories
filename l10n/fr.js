@@ -118,6 +118,7 @@ OC.L10N.register(
     "Sort albums oldest-first" : "Classer les albums les plus anciens en premier",
     "Show hidden albums" : "Afficher les albums masqués",
     "Enable high precision markers" : "Activer les marqueurs de haute précision",
+    "Map tile server" : "Serveur de tuiles cartographiques",
     "Day range (0-7)" : "Intervalle de jours (0-7)",
     "Number of days before and after each anniversary" : "Nombre de jours avant et après chaque anniversaire",
     "Photos per year (1-50)" : "Photos par année (1-50)",
