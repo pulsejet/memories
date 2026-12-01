@@ -104,6 +104,7 @@
     "Load high resolution image on zoom" : "Load high resolution image on zoom",
     "Always load high resolution image (not recommended)" : "Always load high resolution image (not recommended)",
     "Never load high resolution image" : "Never load high resolution image",
+    "Skip high resolution image for RAW files" : "Skip high resolution image for RAW files",
     "Enable HDR display" : "Enable HDR display",
     "Logged in as {user}" : "Logged in as {user}",
     "Device Folders" : "Device Folders",

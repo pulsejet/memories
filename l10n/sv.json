@@ -104,6 +104,7 @@
     "Load high resolution image on zoom" : "Ladda högupplöst bild vid zoomning",
     "Always load high resolution image (not recommended)" : "Ladda alltid högupplösta bilder (rekommenderas inte)",
     "Never load high resolution image" : "Ladda aldrig högupplöst bild",
+    "Skip high resolution image for RAW files" : "Hoppa över högupplösta bilder för RAW-filer",
     "Enable HDR display" : "Aktivera HDR-visning",
     "Logged in as {user}" : "Inloggad som {user}",
     "Device Folders" : "Enhetens mappar",
