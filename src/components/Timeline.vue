@@ -406,6 +406,9 @@ function timelineRouteKey(route: RouteLocationNormalized): string {
   return routerStatePath(route);
 }
 
+/** Settles when the latest timeline state creation finishes. */
+let stateCreated: Promise<unknown> = Promise.resolve();
+
 async function routeChange(to: RouteLocationNormalized, from?: RouteLocationNormalized) {
   const fromKey = from ? timelineRouteKey(from) : null;
   const toKey = timelineRouteKey(to);
@@ -413,7 +416,8 @@ async function routeChange(to: RouteLocationNormalized, from?: RouteLocationNorm
   // Path or query changed; hard refresh or expect state restore.
   if (!from || fromKey !== toKey) {
     const signal = renewAbort();
-    await ignoreAbort(createState(signal));
+    stateCreated = ignoreAbort(createState(signal));
+    await stateCreated;
     if (signal.aborted) return;
 
     // Focus on the recycler (e.g. after navigation click)
@@ -433,6 +437,11 @@ async function routeChange(to: RouteLocationNormalized, from?: RouteLocationNorm
 
   // Check if viewer is supposed to be open
   if (from?.hash !== to.hash && !_m.viewer.isOpen && (fragment.viewer || fragment.day)) {
+    // On direct load, the fragment service re-pushes the fragment while the
+    // initial state is still loading; wait for the days list to be ready.
+    await stateCreated.catch(() => {});
+    if (route.fullPath !== to.fullPath) return;
+
     // Open viewer
     const [dayidStr, key] = fragment.viewer?.args || fragment.day!.args;
     const dayid = utils.tryParseDayId(dayidStr, isMonthView.value);
