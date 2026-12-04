@@ -57,10 +57,11 @@ type Stream struct {
 	// initChunk signals the current run's init, like a segment chunk.
 	initChunk *Chunk
 
-	jetsonMu     sync.Mutex
-	jetsonChoice jetsonChoice
-	jetsonPath   string
-	jetsonSkip   int
+	jetsonMu      sync.Mutex
+	jetsonChoice  jetsonChoice
+	jetsonPath    string
+	jetsonSkip    int
+	firstOutputAt time.Time // protected by mutex; cleared for each run
 
 	tonemapOnce sync.Once
 	vaapiOpenCL bool
@@ -486,6 +487,7 @@ func (s *Stream) transcode(startId int) {
 		return
 	}
 	s.coder = coder
+	s.firstOutputAt = time.Time{}
 	s.exited = false
 
 	// A successful frame probe can still be followed by a stalled encoder.
@@ -497,6 +499,14 @@ func (s *Stream) transcode(startId int) {
 			s.mutex.Lock()
 			defer s.mutex.Unlock()
 			if s.coder == coder && s.initPath == "" && !s.exited {
+				// Holding the first fragment needs a second playlist entry or EOF.
+				// Give that confirmation one interval from observed progress.
+				if !s.firstOutputAt.IsZero() {
+					if left := chunkWait - time.Since(s.firstOutputAt); left > 0 {
+						startup.Reset(left)
+						return
+					}
+				}
 				log.Printf("%s-%s: no first segment; stopping stalled Jetson path", s.m.id, s.quality)
 				coder.Process.Kill()
 			}
@@ -552,11 +562,11 @@ func (s *Stream) getSegmentPath(id int) string {
 }
 
 // Separate goroutine
-func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStdOut io.ReadCloser) {
+func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStdOut io.ReadCloser, holdTail bool) (pending int, published bool) {
 	defer cmdStdOut.Close()
 	stdoutReader := bufio.NewReader(cmdStdOut)
 	seen := make(map[int]bool)
-	initSeen := false
+	pending = -1
 
 	for {
 		s.mutex.Lock()
@@ -593,19 +603,19 @@ func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStd
 			s.mutex.Lock()
 			// The coder has changed; do nothing
 			if s.coder == coder {
-				// The muxer writes the init before listing any segment. Runs
-				// write identical inits, so keep the first: replacing it could
-				// delete a file ServeInit is about to open.
-				if !initSeen {
-					initSeen = true
-					if s.initPath == "" {
-						s.initPath = initPath
-					} else {
-						os.Remove(initPath)
-					}
-					s.initChunk.signal(true)
+				// FFmpeg may flush and list a shortened final fragment even when
+				// decoding failed. A following segment confirms the previous one;
+				// process success confirms the tail at EOF.
+				if holdTail {
+					id, pending = pending, id
 				}
-				s.createChunk(id).signal(true)
+				if id < 0 {
+					s.firstOutputAt = time.Now()
+					s.mutex.Unlock()
+					continue
+				}
+				s.publishSegment(id, initPath, !published)
+				published = true
 
 				// Check goal satisfied
 				if id >= s.goal {
@@ -616,6 +626,20 @@ func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStd
 			s.mutex.Unlock()
 		}
 	}
+	return pending, published
+}
+
+// Caller holds s.mutex and has checked that the run is still current.
+func (s *Stream) publishSegment(id int, initPath string, first bool) {
+	if first {
+		if s.initPath == "" {
+			s.initPath = initPath
+		} else {
+			os.Remove(initPath)
+		}
+		s.initChunk.signal(true)
+	}
+	s.createChunk(id).signal(true)
 }
 
 func (s *Stream) monitorStderr(cmdStdErr io.ReadCloser) {
@@ -645,7 +669,7 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		s.monitorStderr(stderr)
 		close(stderrDone)
 	}()
-	s.monitorTranscodeOutput(coder, initPath, stdout)
+	pending, published := s.monitorTranscodeOutput(coder, initPath, stdout, spec.JetsonMMAPI && !spec.Copy)
 	<-stderrDone
 	err := coder.Wait()
 	if startup != nil {
@@ -658,6 +682,9 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 	// Our own kills clear or replace s.coder first; nothing to do then.
 	if s.coder != coder {
 		return
+	}
+	if err == nil && pending >= 0 {
+		s.publishSegment(pending, initPath, !published)
 	}
 	if err != nil {
 		log.Printf("%s-%s: ffmpeg exited: %v", s.m.id, s.quality, err)

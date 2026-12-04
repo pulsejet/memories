@@ -131,3 +131,48 @@ echo 480p-000000.m4s
 	require.NoError(t, err)
 	require.Equal(t, "call\ncall\n", string(data))
 }
+
+func TestJetsonFirstFragmentConfirmation(t *testing.T) {
+	for _, tc := range []struct {
+		name, confirm string
+		wantRuns      int
+	}{
+		{"second fragment makes progress", "sleep .3; echo 480p-000001.m4s", 1},
+		{"stalls with one unconfirmed fragment", "exec sleep 30", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, dir := testStream(t)
+			bin, _ := stubFFmpeg(t, `case " $* " in
+*" -f null "*) exit 0;;
+esac
+echo production >> "$PRODUCTION_RUNS"
+case " $* " in
+*" -c:v hevc_nvmpi "*) sleep .3; echo 480p-000000.m4s; `+tc.confirm+`;;
+*) echo 480p-000000.m4s;;
+esac`)
+			production := filepath.Join(dir, "productions")
+			t.Setenv("PRODUCTION_RUNS", production)
+			s.c.FFmpeg, s.c.JetsonMMAPI = bin, true
+			s.c.GoalBufferMax = 4
+			s.m.c = s.c
+			s.m.probe = &ProbeVideoData{CodecName: "hevc", BitDepth: 8}
+			old := chunkWait
+			chunkWait = 500 * time.Millisecond
+			defer func() { chunkWait = old }()
+			s.mutex.Lock()
+			chunk := s.createChunk(0)
+			s.goal = 4
+			s.transcode(0)
+			s.mutex.Unlock()
+			select {
+			case <-chunk.doneCh:
+			case <-time.After(5 * time.Second):
+				t.Fatal("fragment never confirmed")
+			}
+			require.Eventually(t, func() bool { s.mutex.Lock(); defer s.mutex.Unlock(); return s.exited }, time.Second, 10*time.Millisecond)
+			data, err := os.ReadFile(production)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantRuns, strings.Count(string(data), "production"))
+		})
+	}
+}
