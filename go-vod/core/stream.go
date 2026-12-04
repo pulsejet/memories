@@ -607,6 +607,8 @@ func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStd
 				// decoding failed. A following segment confirms the previous one;
 				// process success confirms the tail at EOF.
 				if holdTail {
+					// Track the unconfirmed file so a seek can clean it up.
+					s.createChunk(id)
 					id, pending = pending, id
 				}
 				if id < 0 {
@@ -687,6 +689,9 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		s.publishSegment(pending, initPath, !published)
 	}
 	if err != nil {
+		if pending >= 0 {
+			os.Remove(s.getSegmentPath(pending))
+		}
 		log.Printf("%s-%s: ffmpeg exited: %v", s.m.id, s.quality, err)
 	}
 
