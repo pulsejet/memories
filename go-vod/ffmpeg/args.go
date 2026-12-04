@@ -173,6 +173,11 @@ func BuildArgs(s Spec) []string {
 	var hwaccel string
 	if s.JetsonMMAPI && !s.SoftwareDecode && !s.Copy {
 		args = append(args, "-c:v", s.CodecName+"_nvmpi")
+		// nvmpi defaults to eight-bit output. Request its documented
+		// ten-bit HEVC layout for both the probe and actual transcode.
+		if s.CodecName == "hevc" && s.BitDepth == 10 {
+			args = append(args, "-output_format", "p010le")
+		}
 	}
 	switch cv {
 	case EncoderVAAPI:

@@ -24,3 +24,12 @@ func TestJetsonRendition(t *testing.T) {
 	require.Equal(t, EncoderCopy, Encoder(s))
 	require.NotContains(t, args(), "nvmpi")
 }
+
+func TestJetsonTenBitDecoderOutput(t *testing.T) {
+	s := baseSpec()
+	s.JetsonMMAPI, s.CodecName, s.BitDepth = true, "hevc", 10
+	input, _, _ := strings.Cut(strings.Join(BuildArgs(s), " "), " -i ")
+	require.Contains(t, input, "-c:v hevc_nvmpi -output_format p010le")
+	s.SoftwareDecode = true
+	require.NotContains(t, BuildArgs(s), "-output_format")
+}
