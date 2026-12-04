@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/pulsejet/memories/go-vod/config"
+	"github.com/pulsejet/memories/go-vod/ffmpeg"
 	"github.com/stretchr/testify/require"
 )
 
@@ -173,6 +175,63 @@ esac`)
 			data, err := os.ReadFile(production)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantRuns, strings.Count(string(data), "production"))
+		})
+	}
+}
+
+func TestUnconfirmedJetsonFiles(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		name := "failure"
+		if replace {
+			name = "seek"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, dir := testStream(t)
+			s.goal = 5
+			s.initPath = filepath.Join(dir, "already-published-init")
+			require.NoError(t, os.WriteFile(s.initPath, []byte("valid init"), 0600))
+			init := filepath.Join(dir, "run-init")
+			chunk := s.getSegmentPath(1)
+			t.Setenv("RUN_INIT", init)
+			t.Setenv("RUN_CHUNK", chunk)
+			t.Setenv("RELEASE", filepath.Join(dir, "release"))
+			bin, _ := stubFFmpeg(t, `echo pending > "$RUN_INIT"
+echo pending > "$RUN_CHUNK"
+echo 480p-000001.m4s
+while [ ! -f "$RELEASE" ]; do sleep .01; done
+exit 69`)
+			coder := exec.Command(bin)
+			out, log, err := startCoder(coder)
+			require.NoError(t, err)
+			defer coder.Process.Kill()
+			s.coder = coder
+			done := make(chan struct{})
+			go func() { defer close(done); s.supervise(coder, init, out, log, 0, ffmpeg.Spec{JetsonMMAPI: true}, nil) }()
+			require.Eventually(t, func() bool { s.mutex.Lock(); defer s.mutex.Unlock(); return s.chunks[1] != nil }, time.Second, 5*time.Millisecond)
+			if replace {
+				s.mutex.Lock()
+				s.clear()
+				// The new run can immediately reuse this public pathname.
+				err = os.WriteFile(chunk, []byte("replacement"), 0600)
+				s.mutex.Unlock()
+				require.NoError(t, err)
+			} else {
+				require.NoError(t, os.WriteFile(os.Getenv("RELEASE"), nil, 0600))
+			}
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Fatal("child not reaped")
+			}
+			require.NoFileExists(t, init)
+			require.FileExists(t, s.initPath)
+			if replace {
+				b, err := os.ReadFile(chunk)
+				require.NoError(t, err)
+				require.Equal(t, "replacement", string(b))
+			} else {
+				require.NoFileExists(t, chunk)
+			}
 		})
 	}
 }

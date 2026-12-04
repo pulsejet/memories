@@ -683,12 +683,18 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 
 	// Our own kills clear or replace s.coder first; nothing to do then.
 	if s.coder != coder {
+		if s.initPath != initPath {
+			_ = os.Remove(initPath)
+		}
 		return
 	}
 	if err == nil && pending >= 0 {
 		s.publishSegment(pending, initPath, !published)
 	}
 	if err != nil {
+		if s.initPath != initPath {
+			_ = os.Remove(initPath)
+		}
 		if pending >= 0 {
 			os.Remove(s.getSegmentPath(pending))
 		}
