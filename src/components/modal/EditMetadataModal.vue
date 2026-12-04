@@ -246,7 +246,7 @@ async function save() {
       title: t('memories', 'Missing date metadata'),
       message: t(
         'memories',
-        'Some items may be missing the date metadata. Do you want to attempt copying the currently known timestamp to the metadata (recommended)? Othewise, the timestamp may be reset to the current time.',
+        'Some items may be missing the date metadata. Do you want to attempt copying the currently known timestamp to the metadata (recommended)? Otherwise, the timestamp may be reset to the current time.',
       ),
     }))
   ) {
