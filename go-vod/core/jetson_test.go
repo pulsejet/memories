@@ -212,7 +212,15 @@ exit 69`)
 				s.mutex.Lock()
 				s.clear()
 				// The new run can immediately reuse this public pathname.
-				err = os.WriteFile(chunk, []byte("replacement"), 0600)
+				replacement, createErr := os.OpenFile(chunk, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+				err = createErr
+				if err == nil {
+					_, err = replacement.WriteString("replacement")
+					closeErr := replacement.Close()
+					if err == nil {
+						err = closeErr
+					}
+				}
 				s.mutex.Unlock()
 				require.NoError(t, err)
 			} else {
