@@ -49,7 +49,7 @@ func (s *Stream) playbackSpec(start float64, hls bool) (ffmpeg.Spec, error) {
 	path := s.jetsonCachePath(spec)
 	choose := func() (any, error) {
 		var found jetsonChoice
-		if path != "" {
+		if path != "" && s.jetsonSkip == 0 {
 			data, err := os.ReadFile(path)
 			if err == nil && json.Unmarshal(data, &found) == nil && time.Now().Before(found.Until) {
 				return found, nil
@@ -58,7 +58,8 @@ func (s *Stream) playbackSpec(start float64, hls bool) (ffmpeg.Spec, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		var failures []error
-		for i, mode := range jetsonModes {
+		for i := s.jetsonSkip; i < len(jetsonModes); i++ {
+			mode := jetsonModes[i]
 			// Reserve a share of the remaining budget for every untried path.
 			end, _ := ctx.Deadline()
 			attempt, stop := context.WithTimeout(ctx, time.Until(end)/time.Duration(len(jetsonModes)-i))
@@ -86,7 +87,7 @@ func (s *Stream) playbackSpec(start float64, hls bool) (ffmpeg.Spec, error) {
 	}
 	var choice any
 	var err error
-	if path == "" {
+	if path == "" || s.jetsonSkip != 0 {
 		choice, err = choose()
 	} else {
 		choice, err, _ = jetsonProbes.Do(path, choose)
@@ -136,4 +137,26 @@ func (s *Stream) invalidateJetsonChoice() {
 		_ = os.Remove(s.jetsonPath)
 	}
 	s.jetsonChoice = jetsonChoice{}
+}
+
+// advanceJetson skips a combination that passed the probe but failed to
+// produce media. It is only called before publishing any HLS output.
+func (s *Stream) advanceJetson(failed ffmpeg.Spec) bool {
+	s.jetsonMu.Lock()
+	defer s.jetsonMu.Unlock()
+	for i, mode := range jetsonModes {
+		if mode.DecodeSW == failed.SoftwareDecode && mode.EncodeSW == failed.SoftwareEncode {
+			if s.jetsonPath != "" {
+				_ = os.Remove(s.jetsonPath)
+			}
+			s.jetsonChoice = jetsonChoice{}
+			if i+1 < len(jetsonModes) {
+				s.jetsonSkip = i + 1
+				return true
+			}
+			s.jetsonSkip = 0
+			return false
+		}
+	}
+	return false
 }

@@ -88,3 +88,46 @@ test "$mode" = "$WORKS"
 	_, err = os.Stat(s.jetsonPath)
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
+
+// A probe and process startup may succeed before the first HLS frame stalls.
+// Keep pending requests alive while switching the real run to the next mode.
+func TestJetsonStalledFirstRun(t *testing.T) {
+	s, dir := testStream(t)
+	bin := filepath.Join(dir, "ffmpeg")
+	calls := filepath.Join(dir, "production")
+	t.Setenv("CALLS", calls)
+	require.NoError(t, os.WriteFile(bin, []byte(`#!/bin/sh
+case " $* " in
+  *" -f null "*) exit 0;;
+esac
+echo call >> "$CALLS"
+case " $* " in
+  *" -c:v hevc_nvmpi "*) exec sleep 100;;
+esac
+echo 480p-000000.m4s
+`), 0755))
+	s.c.FFmpeg, s.c.JetsonMMAPI = bin, true
+	s.c.GoalBufferMax = 4
+	s.m.c = s.c
+	s.m.probe = &ProbeVideoData{CodecName: "hevc", BitDepth: 8}
+	old := chunkWait
+	chunkWait = 100 * time.Millisecond
+	defer func() { chunkWait = old }()
+	s.mutex.Lock()
+	chunk := s.createChunk(0)
+	s.goal = 4
+	s.transcode(0)
+	s.mutex.Unlock()
+	select {
+	case <-chunk.doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first segment stalled")
+	}
+	s.mutex.Lock()
+	require.True(t, chunk.done)
+	require.NotEmpty(t, s.initPath)
+	s.mutex.Unlock()
+	data, err := os.ReadFile(calls)
+	require.NoError(t, err)
+	require.Equal(t, "call\ncall\n", string(data))
+}

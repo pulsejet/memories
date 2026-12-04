@@ -60,6 +60,7 @@ type Stream struct {
 	jetsonMu     sync.Mutex
 	jetsonChoice jetsonChoice
 	jetsonPath   string
+	jetsonSkip   int
 
 	tonemapOnce sync.Once
 	vaapiOpenCL bool
@@ -478,7 +479,21 @@ func (s *Stream) transcode(startId int) {
 	s.coder = coder
 	s.exited = false
 
-	go s.supervise(coder, initPath, cmdStdOut, cmdStdErr)
+	// A successful frame probe can still be followed by a stalled encoder.
+	// Only switch before publishing the first init; subsequent HLS runs must
+	// produce media compatible with the init the player already received.
+	var startup *time.Timer
+	if spec.JetsonMMAPI && !spec.Copy && s.initPath == "" && !(spec.SoftwareDecode && spec.SoftwareEncode) {
+		startup = time.AfterFunc(chunkWait, func() {
+			s.mutex.Lock()
+			defer s.mutex.Unlock()
+			if s.coder == coder && s.initPath == "" && !s.exited {
+				log.Printf("%s-%s: no first segment; stopping stalled Jetson path", s.m.id, s.quality)
+				coder.Process.Kill()
+			}
+		})
+	}
+	go s.supervise(coder, initPath, cmdStdOut, cmdStdErr, startId, spec, startup)
 }
 
 // startCoder starts the command with stdout and stderr piped.
@@ -615,7 +630,7 @@ func (s *Stream) monitorStderr(cmdStdErr io.ReadCloser) {
 
 // supervise reads the coder's output to EOF before reaping it, since Wait
 // closes the pipes and would drop the final segment lines.
-func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.ReadCloser) {
+func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.ReadCloser, startID int, spec ffmpeg.Spec, startup *time.Timer) {
 	stderrDone := make(chan struct{})
 	go func() {
 		s.monitorStderr(stderr)
@@ -624,6 +639,9 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 	s.monitorTranscodeOutput(coder, initPath, stdout)
 	<-stderrDone
 	err := coder.Wait()
+	if startup != nil {
+		startup.Stop()
+	}
 
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -633,8 +651,16 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		return
 	}
 	if err != nil {
-		s.invalidateJetsonChoice()
 		log.Printf("%s-%s: ffmpeg exited: %v", s.m.id, s.quality, err)
+	}
+
+	if spec.JetsonMMAPI && !spec.Copy && s.initPath == "" && s.advanceJetson(spec) {
+		// The previous child has been reaped; wake init waiters to follow
+		// the replacement, and keep the pending chunk channels across runs.
+		s.initChunk.signal(false)
+		s.coder = nil
+		s.transcode(startID)
+		return
 	}
 
 	// Chunks still pending will never be produced, even on a clean exit
