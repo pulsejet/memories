@@ -1,6 +1,7 @@
 package core
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -151,4 +152,40 @@ func TestStreamStopKillsCoder(t *testing.T) {
 	require.True(t, m.ServeChunk(w, QUALITY_MAX, 5))
 	require.Equal(t, http.StatusConflict, w.Code)
 	require.Equal(t, 1, countRuns(t, runs))
+}
+
+func TestProgressiveMediaDescriptorAndFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		truncated  bool
+	}{
+		{"ok", "echo sdk-noise; printf MEDIA >&3", 200, false},
+		{"early", "echo sdk-noise; exit 69", 500, false},
+		{"late", "echo sdk-noise; printf MEDIA >&3; sleep .1; exit 69", 200, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newCopyManager(t, hevcProbeJSON, "", false, nil)
+			m.c.FFmpeg, _ = stubFFmpeg(t, tc.body)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				m.ServeFullVideo(w, r, QUALITY_MAX)
+			}))
+			defer server.Close()
+			response, err := server.Client().Get(server.URL)
+			require.NoError(t, err)
+			defer response.Body.Close()
+			data, err := io.ReadAll(response.Body)
+			require.Equal(t, tc.status, response.StatusCode)
+			if tc.truncated {
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			} else {
+				require.NoError(t, err)
+			}
+			if tc.status == 200 {
+				require.Equal(t, "MEDIA", string(data))
+			} else {
+				require.Empty(t, data)
+			}
+		})
+	}
 }

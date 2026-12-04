@@ -238,59 +238,68 @@ func (s *Stream) ServeFullVideo(w http.ResponseWriter, r *http.Request) error {
 	}
 	args := ffmpeg.MP4Args(spec)
 
-	coder := ffmpeg.Command(context.Background(), s.c.FFmpeg, args...)
-	log.Printf("%s-%s: %s", s.m.id, s.quality, strings.Join(ffmpeg.RedactArgs(coder.Args), " "))
-
-	cmdStdOut, cmdStdErr, err := startCoder(coder)
+	// SDK components may write diagnostics to stdout. Only fd 3 is media.
+	media, writer, err := os.Pipe()
 	if err != nil {
-		log.Printf("%s-%s: ffmpeg failed to start: %v", s.m.id, s.quality, err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return err
 	}
-	stderrDone := make(chan struct{})
-	go func() {
-		s.monitorStderr(cmdStdErr)
-		close(stderrDone)
-	}()
+	defer media.Close()
+	coder := ffmpeg.Command(r.Context(), s.c.FFmpeg, args...)
+	coder.ExtraFiles = []*os.File{writer}
+	log.Printf("%s-%s: %s", s.m.id, s.quality, strings.Join(ffmpeg.RedactArgs(coder.Args), " "))
+	coder.Stderr = os.Stderr
+	err = coder.Start()
+	writer.Close()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return err
+	}
 
-	// Write to response
-	defer cmdStdOut.Close()
-	stdoutReader := bufio.NewReader(cmdStdOut)
-
-	w.Header().Set("Content-Type", "video/mp4")
-	w.WriteHeader(http.StatusOK)
-
-	// Write data, flusing every 1MB
-	buf := make([]byte, 1024*1024)
-	clientClosed := false
+	committed := false
+	buf := make([]byte, 64*1024)
 	for {
-		n, err := stdoutReader.Read(buf)
-		if err != nil {
-			if err == io.EOF {
-				break
+		n, readErr := media.Read(buf)
+		if n > 0 {
+			if !committed {
+				w.Header().Set("Content-Type", "video/mp4")
+				committed = true
 			}
-			coder.Process.Kill()
-			log.Printf("FATAL: ffmpeg command failed with %s\n", err)
+			if _, err := w.Write(buf[:n]); err != nil {
+				coder.Process.Kill()
+				coder.Wait()
+				return err
+			}
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				err = readErr
+				coder.Process.Kill()
+			}
 			break
 		}
-
-		_, err = w.Write(buf[:n])
-		if err != nil {
-			clientClosed = true
-			log.Printf("%s-%s: client closed connection", s.m.id, s.quality)
-			log.Println(err)
-			break
-		}
-		w.(http.Flusher).Flush()
 	}
-
-	// Terminate ffmpeg; Wait closes the pipes, so drain stderr first
-	if clientClosed {
-		coder.Process.Kill()
+	if waitErr := coder.Wait(); err == nil {
+		err = waitErr
 	}
-	<-stderrDone
-	if err := coder.Wait(); err != nil && !clientClosed {
+	if r.Context().Err() != nil {
+		return r.Context().Err()
+	}
+	if err == nil && !committed {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
 		s.invalidateJetsonChoice()
+		log.Printf("%s-%s: progressive transcode failed: %v", s.m.id, s.quality, err)
+		if committed {
+			// A status code can no longer be sent. Abort the HTTP body so a
+			// player can distinguish truncation from the end of a good MP4.
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(http.StatusInternalServerError)
 		return err
 	}
 

@@ -400,13 +400,13 @@ func SegmentArgs(s Spec, startID int, pattern, init string) []string {
 }
 
 // MP4Args extends BuildArgs for progressive ("full video") downloads on
-// stdout: empty moov up front plus keyframe fragments, so playback starts
+// a dedicated media descriptor: empty moov up front plus keyframe fragments, so playback starts
 // before the transcode finishes instead of waiting on a trailing moov atom.
 func MP4Args(s Spec) []string {
 	args := BuildArgs(s)
 	return append(args,
 		"-movflags", "frag_keyframe+empty_moov+faststart",
-		"-f", "mp4", "pipe:1",
+		"-f", "mp4", "pipe:3",
 	)
 }
 

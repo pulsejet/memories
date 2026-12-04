@@ -390,7 +390,7 @@ func TestMP4Args(t *testing.T) {
 	c := cmd(baseSpec(), MP4Args(baseSpec()))
 	require.NotContains(t, c, "-fps_mode")
 	require.NotContains(t, c, "-bf")
-	require.Contains(t, c, `-movflags frag_keyframe+empty_moov+faststart -f mp4 "pipe:1"`)
+	require.Contains(t, c, `-movflags frag_keyframe+empty_moov+faststart -f mp4 "pipe:3"`)
 }
 
 func TestSegmentPaths(t *testing.T) {
