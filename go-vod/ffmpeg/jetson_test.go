@@ -15,7 +15,7 @@ func TestJetsonRendition(t *testing.T) {
 
 	args := func() string { return strings.Join(BuildArgs(s), " ") }
 	c := args()
-	require.Contains(t, c, "-c:v hevc_nvmpi")
+	require.Contains(t, c, "-max_error_rate 0 -c:v hevc_nvmpi")
 	require.Contains(t, c, "-c:v h264_nvmpi -b:v 4000000")
 	require.Contains(t, c, "format=yuv420p,scale=")
 	require.NotContains(t, c, "hwupload")

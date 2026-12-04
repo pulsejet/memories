@@ -172,7 +172,8 @@ func BuildArgs(s Spec) []string {
 
 	var hwaccel string
 	if s.JetsonMMAPI && !s.SoftwareDecode && !s.Copy {
-		args = append(args, "-c:v", s.CodecName+"_nvmpi")
+		// A terminal device error after valid frames must fail the process.
+		args = append(args, "-max_error_rate", "0", "-c:v", s.CodecName+"_nvmpi")
 		// nvmpi defaults to eight-bit output. Request its documented
 		// ten-bit HEVC layout for both the probe and actual transcode.
 		if s.CodecName == "hevc" && s.BitDepth == 10 {
