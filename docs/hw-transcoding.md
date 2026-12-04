@@ -146,7 +146,7 @@ The Jetson backend uses FFmpeg's nvmpi codecs. The [community Jetson image and C
 2. In Memories administration, set the external transcoder connection address to `go-vod:47788` and enable the external transcoder.
 3. Play a video and select a rendition smaller than the source. Check the go-vod logs for `-c:v h264_nvmpi` in the FFmpeg command to verify hardware encoding. A direct-copy stream skips encoding.
 
-The community image sets `GO_VOD_JETSON_MMAPI=true` on the go-vod service. For a custom installation, set this variable yourself and supply an FFmpeg build with the nvmpi codecs. Eight-bit SDR H.264 and HEVC sources can use hardware decoding. HDR input uses software decoding and tone mapping before hardware encoding.
+The community image sets `GO_VOD_JETSON_MMAPI=true` on the go-vod service. For a custom installation, set this variable yourself and supply an FFmpeg build with the nvmpi codecs. Eight-bit 4:2:0 SDR H.264 and HEVC sources can use hardware decoding. HDR input uses software decoding and tone mapping before hardware encoding.
 
 ## Internal Transcoder
 

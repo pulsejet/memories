@@ -13,8 +13,8 @@ type FilterBuilder struct {
 	cv     string
 	filter []string
 
-	// isHwEncoder reports a hardware encode backend.
-	isHwEncoder bool
+	// usesHWFrames reports whether the encoder takes hardware frames.
+	usesHWFrames bool
 	// isInHw tracks the frame domain: offload decoders emit hardware
 	// frames, software decoders system frames.
 	isInHw bool
@@ -26,11 +26,11 @@ type FilterBuilder struct {
 // NewFilterBuilder starts a graph for one Spec on its resolved encoder.
 func NewFilterBuilder(s Spec, cv string) *FilterBuilder {
 	return &FilterBuilder{
-		s:           s,
-		cv:          cv,
-		isHwEncoder: cv == EncoderVAAPI || cv == EncoderNVENC,
-		isInHw:      cv == EncoderVAAPI || cv == EncoderNVENC,
-		bitDepth:    s.BitDepth,
+		s:            s,
+		cv:           cv,
+		usesHWFrames: cv == EncoderVAAPI || cv == EncoderNVENC,
+		isInHw:       cv == EncoderVAAPI || cv == EncoderNVENC,
+		bitDepth:     s.BitDepth,
 	}
 }
 
@@ -46,7 +46,7 @@ func (b *FilterBuilder) render() string {
 // hwupload re-enters the encode domain via normalize,
 // emitting only when leaving system frames for a HW encoder.
 func (b *FilterBuilder) hwupload() {
-	if !b.isInHw && b.isHwEncoder {
+	if !b.isInHw && b.usesHWFrames {
 		b.normalize()
 		b.isInHw = true
 	}
@@ -114,7 +114,7 @@ func (b *FilterBuilder) scaleEncode(format string) {
 
 	// Convert to the encode format, except on software where the
 	// scaler must preserve source depth (e.g. HDR before tonemap).
-	if b.isHwEncoder {
+	if b.usesHWFrames {
 		args = append(args, fmt.Sprintf("format=%s", format))
 		b.bitDepth = 8
 		if strings.HasPrefix(format, "p010") {

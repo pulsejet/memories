@@ -9,9 +9,18 @@ import (
 func TestParseFrameRate(t *testing.T) {
 	require.Equal(t, 30, parseFrameRate("30/1"))
 	require.Equal(t, 29, parseFrameRate("30000/1001"))
+	require.Equal(t, 0, parseFrameRate("0/1"))
 	require.Equal(t, 30, parseFrameRate("0/0"))
 	require.Equal(t, 30, parseFrameRate("bogus"))
 	require.Equal(t, 30, parseFrameRate(""))
+}
+
+func TestProbeDecoderFormatAndRate(t *testing.T) {
+	info, err := ParseProbeJSON([]byte(`{"streams":[{"codec_type":"video","pix_fmt":"yuv444p","avg_frame_rate":"24/1","r_frame_rate":"60000/1001"}]}`))
+	require.NoError(t, err)
+	require.Equal(t, "yuv444p", info.PixFmt)
+	require.Equal(t, 24, info.FrameRate)
+	require.Equal(t, 60000.0/1001, info.NominalFPS)
 }
 
 func TestParseProbeJSONHDR(t *testing.T) {

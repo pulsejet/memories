@@ -17,8 +17,7 @@ import (
 // (no live server state), so argument building stays pure: the same Spec
 // always yields the same argv, reviewable and testable without binaries.
 //
-// The zero value selects software x264. Set VAAPI or NVENC (never both;
-// VAAPI wins) for hardware.
+// The zero value selects software x264.
 //
 // Fields tagged `hwprobe:"key"` can decide whether an encode graph works
 // on this host; see HWProbeKey.
@@ -60,11 +59,16 @@ type Spec struct {
 	// -hls_time and the forced-keyframe interval.
 	ChunkSize int
 
+	// JetsonMMAPI uses nvmpi with system-memory frames and the rendition bitrate.
+	JetsonMMAPI bool
+	BitRate     int     // bits per second
+	PixFmt      string  // source pixel format from ffprobe
+	NominalFPS  float64 // ffprobe r_frame_rate, zero when unknown
+
 	// VAAPI selects h264_vaapi on VAAPIDevice; VAAPILowPower adds
 	// "-low_power 1" for fixed-function encode blocks.
 	VAAPI, VAAPILowPower bool `hwprobe:"key"`
-	JetsonMMAPI          bool `hwprobe:"key"`
-	BitRate              int
+
 	// VAAPIDevice is the VA-API render node; empty selects /dev/dri/renderD128.
 	VAAPIDevice string `hwprobe:"key"`
 	// VAAPIOpenCL enables GPU HDR tonemapping after a successful interop probe.
@@ -108,8 +112,8 @@ func HWProbeKey(s Spec) Spec {
 	return s
 }
 
-// Encoder resolves the video encoder: stream copy, then VAAPI, then NVENC,
-// then software x264. The only other stream-copy fast path (original h264
+// Encoder resolves the video encoder: stream copy, then the host Jetson
+// override, then the requested VAAPI or NVENC backend, then x264. The only other stream-copy fast path (original h264
 // served as-is for progressive download) bypasses argument building entirely.
 func Encoder(s Spec) string {
 	switch {
@@ -147,12 +151,12 @@ func Encoder(s Spec) string {
 // the downscale so it runs on fewer pixels), then transpose for rotated
 // sources (software transpose drops to CPU and re-uploads after),
 // fixed mapping (first video re-encoded, optional first audio), and
-// constant-quality rate control per encoder (crf / global_quality / cq).
+// encoder-specific rate control.
 // Mono or stereo AAC audio is copied; anything else is normalized to stereo
 // 48kHz AAC: passthrough channel counts (notably multichannel) yield
 // segments that Chrome's MSE audio SourceBuffer rejects with
 // bufferAppendingError.
-// Ladder bitrates appear only in playlists, never here. With Copy set, the
+// With Copy set, the
 // offload, filter graph and rate control collapse to "-c:v copy".
 func BuildArgs(s Spec) []string {
 	args := []string{"-hide_banner", "-loglevel", "warning"}
@@ -166,9 +170,9 @@ func BuildArgs(s Spec) []string {
 	var hwaccel string
 	switch cv {
 	case EncoderJetson:
-		// MMAPI emits system frames by default. Keep higher-depth sources
-		// on the native decoder for the existing CPU tone-map path.
-		if !s.HDR && s.BitDepth <= 8 && (s.CodecName == "h264" || s.CodecName == "hevc") {
+		// Xavier can decode 8-bit 4:2:0 here. Missing pixel format (e.g.
+		// older probe caches) and unsupported formats use the native decoder.
+		if !s.HDR && (s.PixFmt == "yuv420p" || s.PixFmt == "yuvj420p") && (s.CodecName == CodecH264 || s.CodecName == "hevc") {
 			args = append(args, "-c:v", s.CodecName+"_nvmpi")
 		}
 	case EncoderVAAPI:
@@ -277,9 +281,10 @@ func BuildArgs(s Spec) []string {
 			args = append(args, "-tag:v", "hvc1")
 		}
 	case EncoderJetson:
-		args = append(args, "-pix_fmt", "yuv420p", "-b:v", strconv.Itoa(max(128000, s.BitRate)))
-		// Only signal level 4.1 for frame sizes/rates it can carry.
-		if max(s.Width, s.Height) <= 1920 && min(s.Width, s.Height) <= 1080 && s.FrameRate <= 30 && s.BitRate <= 20000000 {
+		args = append(args, "-b:v", strconv.Itoa(max(128_000, s.BitRate)))
+		// nvmpi defaults to level 5.1 even for 720p. Signal 4.1 when
+		// the rendition fits, so clients can select a compatible stream.
+		if max(s.Width, s.Height) <= 1920 && min(s.Width, s.Height) <= 1080 && s.NominalFPS > 0 && s.NominalFPS <= 30 && s.BitRate <= 20_000_000 {
 			args = append(args, "-level:v", "4.1")
 		}
 	case EncoderVAAPI:

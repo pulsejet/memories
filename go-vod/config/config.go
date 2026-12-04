@@ -20,10 +20,11 @@ import (
 type Config struct {
 	Bind string `json:"bind" validate:"required"`
 
-	FFmpeg    string `json:"ffmpeg" validate:"required"`
-	FFprobe   string `json:"ffprobe" validate:"required"`
-	TempDir   string `json:"tempdir" validate:"required"`
-	CacheDir_ string `json:"cacheDir"`
+	JetsonMMAPI bool   `json:"jetsonMMAPI"`
+	FFmpeg      string `json:"ffmpeg" validate:"required"`
+	FFprobe     string `json:"ffprobe" validate:"required"`
+	TempDir     string `json:"tempdir" validate:"required"`
+	CacheDir_   string `json:"cacheDir"`
 
 	NextcloudURL  string `json:"nextcloudUrl" validate:"required,http_url"`
 	AllowInsecure bool   `json:"allowInsecure"`
@@ -37,7 +38,6 @@ type Config struct {
 
 	Version        string `json:"-"`
 	VersionMonitor bool   `json:"-"`
-	JetsonMMAPI    bool   `json:"jetsonMMAPI"`
 }
 
 // Bridge configures persistent PHP workers serving file reads.
