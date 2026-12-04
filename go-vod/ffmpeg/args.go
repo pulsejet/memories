@@ -61,9 +61,8 @@ type Spec struct {
 
 	// JetsonMMAPI uses nvmpi with system-memory frames and the rendition bitrate.
 	JetsonMMAPI bool
-	BitRate     int     // bits per second
-	PixFmt      string  // source pixel format from ffprobe
-	NominalFPS  float64 // ffprobe r_frame_rate, zero when unknown
+	BitRate     int    // bits per second
+	PixFmt      string // source pixel format from ffprobe
 
 	// VAAPI selects h264_vaapi on VAAPIDevice; VAAPILowPower adds
 	// "-low_power 1" for fixed-function encode blocks.
@@ -282,11 +281,6 @@ func BuildArgs(s Spec) []string {
 		}
 	case EncoderJetson:
 		args = append(args, "-b:v", strconv.Itoa(max(128_000, s.BitRate)))
-		// nvmpi defaults to level 5.1 even for 720p. Signal 4.1 when
-		// the rendition fits, so clients can select a compatible stream.
-		if max(s.Width, s.Height) <= 1920 && min(s.Width, s.Height) <= 1080 && s.NominalFPS > 0 && s.NominalFPS <= 30 && s.BitRate <= 20_000_000 {
-			args = append(args, "-level:v", "4.1")
-		}
 	case EncoderVAAPI:
 		args = append(args, "-global_quality", fmt.Sprintf("%d", s.QF))
 		if s.VAAPILowPower {

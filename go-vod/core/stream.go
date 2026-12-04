@@ -403,7 +403,6 @@ func (s *Stream) spec(startAt float64, isHls bool) ffmpeg.Spec {
 		PixFmt:    s.m.probe.PixFmt,
 
 		JetsonMMAPI: s.c.JetsonMMAPI,
-		NominalFPS:  s.m.probe.NominalFPS,
 
 		VAAPI:           s.m.tc.VAAPI,
 		VAAPILowPower:   s.m.tc.VAAPILowPower,

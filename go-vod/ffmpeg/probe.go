@@ -29,21 +29,21 @@ const (
 	keyframeTimeout = 5 * time.Minute
 	defaultBitRate  = 5000000
 	defaultFrameNum = 30
+	defaultFrameDen = 1
 )
 
 type VideoInfo struct {
-	Width      int
-	Height     int
-	Duration   time.Duration
-	FrameRate  int
-	CodecName  string
-	BitRate    int
-	Rotation   int
-	HDR        bool
-	BitDepth   int
-	PixFmt     string
-	NominalFPS float64
-	Audio      AudioInfo
+	Width     int
+	Height    int
+	Duration  time.Duration
+	FrameRate int
+	CodecName string
+	BitRate   int
+	Rotation  int
+	HDR       bool
+	BitDepth  int
+	PixFmt    string
+	Audio     AudioInfo
 }
 
 // AudioInfo describes the first audio stream; empty when silent.
@@ -135,18 +135,17 @@ func ParseProbeJSON(data []byte) (VideoInfo, error) {
 	}
 
 	return VideoInfo{
-		Width:      s.Width,
-		Height:     s.Height,
-		Duration:   duration,
-		FrameRate:  parseFrameRate(s.AvgFrameRate),
-		CodecName:  s.CodecName,
-		BitRate:    bitRate,
-		Rotation:   probeRotation(*s),
-		HDR:        probeHDR(*s),
-		BitDepth:   probeBitDepth(s.PixFmt),
-		PixFmt:     s.PixFmt,
-		NominalFPS: frameRate(s.RFrameRate, 0),
-		Audio:      probeAudio(out.Streams),
+		Width:     s.Width,
+		Height:    s.Height,
+		Duration:  duration,
+		FrameRate: parseFrameRate(s.AvgFrameRate),
+		CodecName: s.CodecName,
+		BitRate:   bitRate,
+		Rotation:  probeRotation(*s),
+		HDR:       probeHDR(*s),
+		BitDepth:  probeBitDepth(s.PixFmt),
+		PixFmt:    s.PixFmt,
+		Audio:     probeAudio(out.Streams),
 	}, nil
 }
 
@@ -171,21 +170,16 @@ func probeAudio(streams []videoStream) AudioInfo {
 
 // parseFrameRate parses a "num/den" frame rate, defaulting to 30fps.
 func parseFrameRate(frac string) int {
-	return int(frameRate(frac, defaultFrameNum))
-}
-
-// frameRate uses fallback when ffprobe omits the rate or reports 0/0.
-func frameRate(frac string, fallback float64) float64 {
 	parts := strings.Split(frac, "/")
 	if len(parts) != 2 {
-		return fallback
+		return defaultFrameNum
 	}
 	num, e1 := strconv.Atoi(parts[0])
 	den, e2 := strconv.Atoi(parts[1])
 	if e1 != nil || e2 != nil || den == 0 {
-		return fallback
+		num, den = defaultFrameNum, defaultFrameDen
 	}
-	return float64(num) / float64(den)
+	return int(float64(num) / float64(den))
 }
 
 // probeRotation reads rotation from display-matrix side data, else tags.
