@@ -1,10 +1,10 @@
 ---
-description: Configuration for hardware acceleration for transcoding with VA-API and NVENC
+description: Configuration for hardware acceleration for transcoding with VA-API, NVENC and Jetson MMAPI
 ---
 
 # Hardware Transcoding
 
-This document describes setting up transcoding in Memories, specifically using hardware acceleration. Hardware acceleration can significantly improve transcoding performance, especially for high resolution videos. Memories supports transcoding using **CPU**, **VA-API** and **NVENC**.
+This document describes setting up transcoding in Memories, specifically using hardware acceleration. Hardware acceleration can significantly improve transcoding performance, especially for high resolution videos. Memories supports transcoding using **CPU**, **VA-API**, **NVENC** and **Jetson MMAPI**.
 
 ## Overview
 
@@ -140,7 +140,13 @@ services:
 
 ### NVIDIA Jetson multimedia API
 
-Set `GO_VOD_JETSON_MMAPI=true` on the external transcoder to use an FFmpeg build with the nvmpi H.264 encoder. Eight-bit H.264 and HEVC sources can also use the hardware decoder. HDR sources use software decoding and tone mapping before hardware encoding. The [community Jetson image](https://github.com/danhansen/go-vod-jetson) includes the multimedia libraries and a Compose example tested on Xavier NX.
+The Jetson backend uses FFmpeg's nvmpi codecs. The [community Jetson image and Compose example](https://github.com/danhansen/go-vod-jetson#run) bundle go-vod, FFmpeg and the multimedia libraries. Choose an image tag matching your Memories release. The example was tested on Xavier NX with rootless Podman, a custom Tegra kernel and JetPack 6.2.3 userspace.
+
+1. Add the example service to your Nextcloud network. Set `NEXTCLOUD_DOMAIN` to the hostname go-vod can use to reach Nextcloud over HTTPS and grant the service access to the Jetson device nodes listed in the example.
+2. In Memories administration, set the external transcoder connection address to `go-vod:47788` and enable the external transcoder.
+3. Play a video and select a rendition smaller than the source. Check the go-vod logs for `-c:v h264_nvmpi` in the FFmpeg command to verify hardware encoding. A direct-copy stream skips encoding.
+
+The community image sets `GO_VOD_JETSON_MMAPI=true` on the go-vod service. For a custom installation, set this variable yourself and supply an FFmpeg build with the nvmpi codecs. Eight-bit SDR H.264 and HEVC sources can use hardware decoding. HDR input uses software decoding and tone mapping before hardware encoding.
 
 ## Internal Transcoder
 
