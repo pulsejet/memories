@@ -60,9 +60,10 @@ type Spec struct {
 	ChunkSize int
 
 	// JetsonMMAPI uses nvmpi with system-memory frames and the rendition bitrate.
-	JetsonMMAPI bool
-	BitRate     int    // bits per second
-	PixFmt      string // source pixel format from ffprobe
+	JetsonMMAPI    bool
+	BitRate        int // bits per second
+	SoftwareDecode bool
+	SoftwareEncode bool
 
 	// VAAPI selects h264_vaapi on VAAPIDevice; VAAPILowPower adds
 	// "-low_power 1" for fixed-function encode blocks.
@@ -119,6 +120,9 @@ func Encoder(s Spec) string {
 	case s.Copy:
 		return EncoderCopy
 	case s.JetsonMMAPI:
+		if s.SoftwareEncode {
+			return EncoderX264
+		}
 		return EncoderJetson
 	case s.VAAPI:
 		return EncoderVAAPI
@@ -167,13 +171,10 @@ func BuildArgs(s Spec) []string {
 	cv := Encoder(s)
 
 	var hwaccel string
+	if s.JetsonMMAPI && !s.SoftwareDecode && !s.Copy {
+		args = append(args, "-c:v", s.CodecName+"_nvmpi")
+	}
 	switch cv {
-	case EncoderJetson:
-		// Xavier can decode 8-bit 4:2:0 here. Missing pixel format (e.g.
-		// older probe caches) and unsupported formats use the native decoder.
-		if !s.HDR && (s.PixFmt == "yuv420p" || s.PixFmt == "yuvj420p") && (s.CodecName == CodecH264 || s.CodecName == "hevc") {
-			args = append(args, "-c:v", s.CodecName+"_nvmpi")
-		}
 	case EncoderVAAPI:
 		hwaccel = "vaapi"
 		dev := s.VAAPIDevice

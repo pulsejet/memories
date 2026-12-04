@@ -57,6 +57,10 @@ type Stream struct {
 	// initChunk signals the current run's init, like a segment chunk.
 	initChunk *Chunk
 
+	jetsonMu     sync.Mutex
+	jetsonChoice jetsonChoice
+	jetsonPath   string
+
 	tonemapOnce sync.Once
 	vaapiOpenCL bool
 	nvencCUDA   bool
@@ -226,7 +230,12 @@ func (s *Stream) ServeFullVideo(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	args := ffmpeg.MP4Args(s.transcodeSpec(0, false))
+	spec, err := s.playbackSpec(0, false)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return err
+	}
+	args := ffmpeg.MP4Args(spec)
 
 	coder := ffmpeg.Command(context.Background(), s.c.FFmpeg, args...)
 	log.Printf("%s-%s: %s", s.m.id, s.quality, strings.Join(ffmpeg.RedactArgs(coder.Args), " "))
@@ -252,18 +261,21 @@ func (s *Stream) ServeFullVideo(w http.ResponseWriter, r *http.Request) error {
 
 	// Write data, flusing every 1MB
 	buf := make([]byte, 1024*1024)
+	clientClosed := false
 	for {
 		n, err := stdoutReader.Read(buf)
 		if err != nil {
 			if err == io.EOF {
 				break
 			}
+			coder.Process.Kill()
 			log.Printf("FATAL: ffmpeg command failed with %s\n", err)
 			break
 		}
 
 		_, err = w.Write(buf[:n])
 		if err != nil {
+			clientClosed = true
 			log.Printf("%s-%s: client closed connection", s.m.id, s.quality)
 			log.Println(err)
 			break
@@ -272,9 +284,14 @@ func (s *Stream) ServeFullVideo(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	// Terminate ffmpeg; Wait closes the pipes, so drain stderr first
-	coder.Process.Kill()
+	if clientClosed {
+		coder.Process.Kill()
+	}
 	<-stderrDone
-	coder.Wait()
+	if err := coder.Wait(); err != nil && !clientClosed {
+		s.invalidateJetsonChoice()
+		return err
+	}
 
 	return nil
 }
@@ -400,7 +417,6 @@ func (s *Stream) spec(startAt float64, isHls bool) ffmpeg.Spec {
 		Copy:      s.quality == QUALITY_DIRECT && (!isHls || grid),
 		CodecName: s.m.probe.CodecName,
 		BitRate:   s.bitrate,
-		PixFmt:    s.m.probe.PixFmt,
 
 		JetsonMMAPI: s.c.JetsonMMAPI,
 
@@ -441,7 +457,13 @@ func (s *Stream) transcode(startId int) {
 	initPath := ffmpeg.InitPath(s.m.tempDir, s.quality, s.run)
 	s.initChunk = NewChunk(-1)
 
-	args := ffmpeg.SegmentArgs(s.transcodeSpec(startAt, true), startNumber, s.getSegmentPath(-1), initPath)
+	spec, err := s.playbackSpec(startAt, true)
+	if err != nil {
+		log.Printf("%s-%s: %v", s.m.id, s.quality, err)
+		s.failChunks()
+		return
+	}
+	args := ffmpeg.SegmentArgs(spec, startNumber, s.getSegmentPath(-1), initPath)
 	coder := ffmpeg.Command(context.Background(), s.c.FFmpeg, args...)
 
 	// Log command, quoting the args as needed
@@ -611,6 +633,7 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		return
 	}
 	if err != nil {
+		s.invalidateJetsonChoice()
 		log.Printf("%s-%s: ffmpeg exited: %v", s.m.id, s.quality, err)
 	}
 

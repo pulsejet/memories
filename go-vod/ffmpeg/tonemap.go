@@ -23,15 +23,8 @@ func probeTonemap(ctx context.Context, s Spec, backend string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	s.Audio = AudioInfo{}
-	args := BuildArgs(s)
-	args = append(args, "-nostdin", "-abort_on", "empty_output", "-frames:v", "1", "-an", "-f", "null", "-")
-	out, err := Command(ctx, s.Bin, args...).CombinedOutput()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		return fmt.Errorf("%s probe: %w: %s", backend, err, out)
+	if err := ProbeFrame(ctx, s); err != nil {
+		return fmt.Errorf("%s probe: %w", backend, err)
 	}
 	return nil
 }

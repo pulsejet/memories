@@ -51,7 +51,6 @@ func TestParseProbeJSONBitDepth(t *testing.T) {
 	probe := func(pixFmt string) int {
 		info, err := ParseProbeJSON([]byte(`{"streams":[{"codec_type":"video","pix_fmt":"` + pixFmt + `"}]}`))
 		require.NoError(t, err)
-		require.Equal(t, pixFmt, info.PixFmt)
 		return info.BitDepth
 	}
 

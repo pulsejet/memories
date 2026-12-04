@@ -10,7 +10,7 @@ import (
 func TestJetsonRendition(t *testing.T) {
 	s := baseSpec()
 	s.JetsonMMAPI, s.VAAPI = true, true
-	s.CodecName, s.PixFmt = "hevc", "yuv420p"
+	s.CodecName = "hevc"
 	s.BitRate = 4_000_000
 
 	args := func() string { return strings.Join(BuildArgs(s), " ") }
@@ -23,20 +23,4 @@ func TestJetsonRendition(t *testing.T) {
 	s.Copy = true
 	require.Equal(t, EncoderCopy, Encoder(s))
 	require.NotContains(t, args(), "nvmpi")
-}
-
-func TestJetsonNativeDecode(t *testing.T) {
-	s := baseSpec()
-	s.JetsonMMAPI, s.CodecName = true, "h264"
-	for _, pix := range []string{"yuv444p", "yuv420p10le", ""} {
-		s.PixFmt = pix
-		args := BuildArgs(s)
-		input, _, _ := strings.Cut(strings.Join(args, " "), " -i ")
-		require.NotContains(t, input, "_nvmpi", pix)
-		require.Contains(t, args, EncoderJetson, pix)
-	}
-	s.HDR, s.PixFmt = true, "yuv420p"
-	c := strings.Join(BuildArgs(s), " ")
-	require.Contains(t, c, "tonemap=hable")
-	require.NotContains(t, strings.SplitN(c, " -i ", 2)[0], "_nvmpi")
 }

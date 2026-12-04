@@ -99,7 +99,18 @@ type Manager struct {
 	streams map[string]*Stream
 }
 
-type ProbeVideoData = ffmpeg.VideoInfo
+type ProbeVideoData struct {
+	Width     int
+	Height    int
+	Duration  time.Duration
+	FrameRate int
+	CodecName string
+	BitRate   int
+	Rotation  int
+	HDR       bool
+	BitDepth  int
+	Audio     ffmpeg.AudioInfo
+}
 
 type Rendition struct {
 	Quality string
@@ -517,7 +528,18 @@ func (m *Manager) ffprobe() error {
 			return err
 		}
 
-		m.probe = &info
+		m.probe = &ProbeVideoData{
+			Width:     info.Width,
+			Height:    info.Height,
+			Duration:  info.Duration,
+			FrameRate: info.FrameRate,
+			CodecName: info.CodecName,
+			BitRate:   info.BitRate,
+			Rotation:  info.Rotation,
+			HDR:       info.HDR,
+			BitDepth:  info.BitDepth,
+			Audio:     info.Audio,
+		}
 
 		StoreCachedProbe(m.c.CacheDir(), m.fileid, m.etag, m.probe)
 	}
