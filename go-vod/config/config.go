@@ -37,6 +37,7 @@ type Config struct {
 
 	Version        string `json:"-"`
 	VersionMonitor bool   `json:"-"`
+	JetsonMMAPI    bool   `json:"jetsonMMAPI"`
 }
 
 // Bridge configures persistent PHP workers serving file reads.
@@ -140,6 +141,7 @@ func (c *Config) DescribeURL() string {
 func (c *Config) AutoDetect() error {
 	// Detect general configuration
 	if err := c.loadEnv(map[string]any{
+		"GO_VOD_JETSON_MMAPI":      &c.JetsonMMAPI,
 		"NEXTCLOUD_HOST":           &c.NextcloudURL,
 		"NEXTCLOUD_ALLOW_INSECURE": &c.AllowInsecure,
 		"GO_VOD_FFMPEG_PATH":       &c.FFmpeg,

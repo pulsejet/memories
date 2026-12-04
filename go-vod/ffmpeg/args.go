@@ -63,6 +63,8 @@ type Spec struct {
 	// VAAPI selects h264_vaapi on VAAPIDevice; VAAPILowPower adds
 	// "-low_power 1" for fixed-function encode blocks.
 	VAAPI, VAAPILowPower bool `hwprobe:"key"`
+	JetsonMMAPI          bool `hwprobe:"key"`
+	BitRate              int
 	// VAAPIDevice is the VA-API render node; empty selects /dev/dri/renderD128.
 	VAAPIDevice string `hwprobe:"key"`
 	// VAAPIOpenCL enables GPU HDR tonemapping after a successful interop probe.
@@ -113,6 +115,8 @@ func Encoder(s Spec) string {
 	switch {
 	case s.Copy:
 		return EncoderCopy
+	case s.JetsonMMAPI:
+		return EncoderJetson
 	case s.VAAPI:
 		return EncoderVAAPI
 	case s.NVENC:
@@ -161,6 +165,12 @@ func BuildArgs(s Spec) []string {
 
 	var hwaccel string
 	switch cv {
+	case EncoderJetson:
+		// MMAPI emits system frames by default. Keep higher-depth sources
+		// on the native decoder for the existing CPU tone-map path.
+		if !s.HDR && s.BitDepth <= 8 && (s.CodecName == "h264" || s.CodecName == "hevc") {
+			args = append(args, "-c:v", s.CodecName+"_nvmpi")
+		}
 	case EncoderVAAPI:
 		hwaccel = "vaapi"
 		dev := s.VAAPIDevice
@@ -265,6 +275,12 @@ func BuildArgs(s Spec) []string {
 	case EncoderCopy:
 		if s.CodecName == "hevc" {
 			args = append(args, "-tag:v", "hvc1")
+		}
+	case EncoderJetson:
+		args = append(args, "-pix_fmt", "yuv420p", "-b:v", strconv.Itoa(max(128000, s.BitRate)))
+		// Only signal level 4.1 for frame sizes/rates it can carry.
+		if max(s.Width, s.Height) <= 1920 && min(s.Width, s.Height) <= 1080 && s.FrameRate <= 30 && s.BitRate <= 20000000 {
+			args = append(args, "-level:v", "4.1")
 		}
 	case EncoderVAAPI:
 		args = append(args, "-global_quality", fmt.Sprintf("%d", s.QF))

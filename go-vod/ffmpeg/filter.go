@@ -95,7 +95,7 @@ func (b *FilterBuilder) scaleDims() []string {
 func (b *FilterBuilder) scaleEncode(format string) {
 	var scalerName string
 	switch b.cv {
-	case EncoderX264:
+	case EncoderX264, EncoderJetson:
 		scalerName = "scale"
 	case EncoderVAAPI:
 		scalerName = "scale_vaapi"
@@ -114,7 +114,7 @@ func (b *FilterBuilder) scaleEncode(format string) {
 
 	// Convert to the encode format, except on software where the
 	// scaler must preserve source depth (e.g. HDR before tonemap).
-	if b.cv != EncoderX264 {
+	if b.isHwEncoder {
 		args = append(args, fmt.Sprintf("format=%s", format))
 		b.bitDepth = 8
 		if strings.HasPrefix(format, "p010") {
