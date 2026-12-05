@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 )
 
-var decodedFormat = regexp.MustCompile(`\bfmt:([^ ]+)`)
+var decodedFormat = regexp.MustCompile(`(?m)^\[graph [^\n]* input from stream [^\n]*\] [^\n]*\bpixfmt:([^ \n]+)`)
 
 // ProbeFrame exercises the candidate decoder, filters and encoder on the source.
 // Some hardware paths yield eight-bit frames even for higher-depth input. A
@@ -19,9 +18,9 @@ func ProbeFrame(ctx context.Context, s Spec) error {
 	args := BuildArgs(s)
 	checkDepth := s.JetsonMMAPI && !s.SoftwareDecode && s.BitDepth > 8
 	if checkDepth {
-		args[slices.Index(args, "-loglevel")+1] = "info"
-		i := slices.Index(args, "-vf")
-		args[i+1] = "showinfo=checksum=0," + args[i+1]
+		// The graph input sees decoded frames before FFmpeg can insert
+		// automatic format conversions ahead of user-supplied filters.
+		args[slices.Index(args, "-loglevel")+1] = "verbose"
 	}
 	args = append(args, "-nostdin", "-abort_on", "empty_output", "-frames:v", "1", "-an", "-f", "null", "-")
 	cmd := Command(ctx, s.Bin, args...)
@@ -37,15 +36,15 @@ func ProbeFrame(ctx context.Context, s Spec) error {
 		return err
 	}
 	if checkDepth {
-		for _, line := range strings.Split(string(out), "\n") {
-			if !strings.Contains(line, "Parsed_showinfo_") {
-				continue
-			}
-			if m := decodedFormat.FindStringSubmatch(line); m != nil && probeBitDepth(m[1]) >= s.BitDepth {
-				return nil
+		matches := decodedFormat.FindAllStringSubmatch(string(out), -1)
+		if len(matches) == 0 {
+			return fmt.Errorf("decoder did not report the decoded pixel format")
+		}
+		for _, m := range matches {
+			if probeBitDepth(m[1]) < s.BitDepth {
+				return fmt.Errorf("decoder produced %s for %d-bit input", m[1], s.BitDepth)
 			}
 		}
-		return fmt.Errorf("decoder did not preserve %d-bit input", s.BitDepth)
 	}
 	return nil
 }
