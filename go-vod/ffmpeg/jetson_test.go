@@ -25,7 +25,7 @@ func TestJetsonRendition(t *testing.T) {
 	require.NotContains(t, args(), "nvmpi")
 }
 
-func TestJetsonTenBitDecoderOutput(t *testing.T) {
+func TestJetsonHighBitDepthDecoderOutput(t *testing.T) {
 	s := baseSpec()
 	s.JetsonMMAPI, s.CodecName, s.BitDepth = true, "hevc", 10
 	input, _, _ := strings.Cut(strings.Join(BuildArgs(s), " "), " -i ")
@@ -33,6 +33,12 @@ func TestJetsonTenBitDecoderOutput(t *testing.T) {
 	s.CodecName = "vp9"
 	input, _, _ = strings.Cut(strings.Join(BuildArgs(s), " "), " -i ")
 	require.Contains(t, input, "-c:v vp9_nvmpi -output_format p010le")
+	s.BitDepth = 12
+	for _, codec := range []string{"vp9", "hevc"} {
+		s.CodecName = codec
+		input, _, _ = strings.Cut(strings.Join(BuildArgs(s), " "), " -i ")
+		require.Contains(t, input, "-c:v "+codec+"_nvmpi -output_format p012le")
+	}
 	s.SoftwareDecode = true
 	require.NotContains(t, BuildArgs(s), "-output_format")
 }

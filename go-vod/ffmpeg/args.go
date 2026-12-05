@@ -175,9 +175,9 @@ func BuildArgs(s Spec) []string {
 		// A terminal device error after valid frames must fail the process.
 		args = append(args, "-max_error_rate", "0", "-c:v", s.CodecName+"_nvmpi")
 		// nvmpi defaults to eight-bit output. Request its documented
-		// ten-bit HEVC/VP9 layout for both the probe and actual transcode.
-		if (s.CodecName == "hevc" || s.CodecName == "vp9") && s.BitDepth == 10 {
-			args = append(args, "-output_format", "p010le")
+		// high-bit-depth HEVC/VP9 layout for both the probe and actual transcode.
+		if (s.CodecName == "hevc" || s.CodecName == "vp9") && (s.BitDepth == 10 || s.BitDepth == 12) {
+			args = append(args, "-output_format", downloadPin(s.BitDepth))
 		}
 	}
 	switch cv {
