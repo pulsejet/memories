@@ -112,6 +112,12 @@ func (b *FilterBuilder) scaleEncode(format string) {
 		"force_divisible_by=2",
 	}
 
+	// The Jetson H.264 encoder signals limited-range video. Its input
+	// may already be yuv420p with full-range samples (e.g. MJPEG).
+	if b.cv == EncoderJetson {
+		args = append(args, "out_range=limited")
+	}
+
 	// Convert to the encode format, except on software where the
 	// scaler must preserve source depth (e.g. HDR before tonemap).
 	if b.usesHWFrames {

@@ -18,6 +18,7 @@ func TestJetsonRendition(t *testing.T) {
 	require.Contains(t, c, "-max_error_rate 0 -c:v hevc_nvmpi")
 	require.Contains(t, c, "-c:v h264_nvmpi -b:v 4000000")
 	require.Contains(t, c, "format=yuv420p,scale=")
+	require.Contains(t, c, "force_divisible_by=2:out_range=limited")
 	require.NotContains(t, c, "hwupload")
 
 	s.Copy = true
