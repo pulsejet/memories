@@ -20,6 +20,8 @@ client, file id and profile (e.g. `index.m3u8`, `720p-000003.m4s`,
 `storyboard.vtt`). go-vod fetches the file back from Nextcloud.
 `GET /health` reports whether Nextcloud is reachable.
 
+For Jetson device setup, FFmpeg requirements and playback verification, see the [hardware transcoding guide](../docs/hw-transcoding.md#nvidia-jetson-multimedia-api).
+
 ## How it works
 
 On-demand and lazy: playlists render instantly without encoding anything.
@@ -37,7 +39,7 @@ main.go → api/ → core/ → ffmpeg/
 - `api/` — HTTP routes, HLS playlists, temp uploads.
 - `core/` — sessions: rendition ladder, per-quality transcode supervision,
   chunk wait/serve, idle teardown.
-- `ffmpeg/` — probes, argv builder (x264/VA-API/NVENC), segment naming.
+- `ffmpeg/` — probes, argv builder (x264/VA-API/NVENC/Jetson MMAPI), segment naming.
 - `config/` — server bootstrap load/validate/auto-detect plus the
   per-request transcoding knobs carried in every `/vod` body.
 

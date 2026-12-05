@@ -13,7 +13,7 @@ type FilterBuilder struct {
 	cv     string
 	filter []string
 
-	// isHwEncoder reports a hardware encode backend.
+	// isHwEncoder reports whether the encoder takes hardware frames.
 	isHwEncoder bool
 	// isInHw tracks the frame domain: offload decoders emit hardware
 	// frames, software decoders system frames.
@@ -95,7 +95,7 @@ func (b *FilterBuilder) scaleDims() []string {
 func (b *FilterBuilder) scaleEncode(format string) {
 	var scalerName string
 	switch b.cv {
-	case EncoderX264:
+	case EncoderX264, EncoderJetson:
 		scalerName = "scale"
 	case EncoderVAAPI:
 		scalerName = "scale_vaapi"
@@ -112,9 +112,15 @@ func (b *FilterBuilder) scaleEncode(format string) {
 		"force_divisible_by=2",
 	}
 
+	// The Jetson H.264 encoder signals limited-range video. Its input
+	// may already be yuv420p with full-range samples (e.g. MJPEG).
+	if b.cv == EncoderJetson {
+		args = append(args, "out_range=limited")
+	}
+
 	// Convert to the encode format, except on software where the
 	// scaler must preserve source depth (e.g. HDR before tonemap).
-	if b.cv != EncoderX264 {
+	if b.isHwEncoder {
 		args = append(args, fmt.Sprintf("format=%s", format))
 		b.bitDepth = 8
 		if strings.HasPrefix(format, "p010") {

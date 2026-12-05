@@ -18,7 +18,7 @@ import (
 // always yields the same argv, reviewable and testable without binaries.
 //
 // The zero value selects software x264. Set VAAPI or NVENC (never both;
-// VAAPI wins) for hardware.
+// VAAPI wins) for hardware. JetsonMMAPI overrides both.
 //
 // Fields tagged `hwprobe:"key"` can decide whether an encode graph works
 // on this host; see HWProbeKey.
@@ -59,6 +59,12 @@ type Spec struct {
 	// ChunkSize is the target segment length in whole seconds. Drives
 	// -hls_time and the forced-keyframe interval.
 	ChunkSize int
+
+	// JetsonMMAPI uses nvmpi with system-memory frames and the rendition bitrate.
+	JetsonMMAPI    bool
+	BitRate        int // bits per second
+	SoftwareDecode bool
+	SoftwareEncode bool
 
 	// VAAPI selects h264_vaapi on VAAPIDevice; VAAPILowPower adds
 	// "-low_power 1" for fixed-function encode blocks.
@@ -106,13 +112,19 @@ func HWProbeKey(s Spec) Spec {
 	return s
 }
 
-// Encoder resolves the video encoder: stream copy, then VAAPI, then NVENC,
-// then software x264. The only other stream-copy fast path (original h264
-// served as-is for progressive download) bypasses argument building entirely.
+// Encoder resolves the video encoder: stream copy, then Jetson MMAPI,
+// then VAAPI, then NVENC, then software x264. The only other stream-copy
+// fast path (original h264 served as-is for progressive download) bypasses
+// argument building entirely.
 func Encoder(s Spec) string {
 	switch {
 	case s.Copy:
 		return EncoderCopy
+	case s.JetsonMMAPI:
+		if s.SoftwareEncode {
+			return EncoderX264
+		}
+		return EncoderJetson
 	case s.VAAPI:
 		return EncoderVAAPI
 	case s.NVENC:
@@ -144,12 +156,13 @@ func Encoder(s Spec) string {
 // sources (software transpose drops to CPU and re-uploads after),
 // fixed mapping (first video re-encoded, optional first audio), and
 // constant-quality rate control per encoder (crf / global_quality / cq).
+// Jetson MMAPI uses the rendition bitrate for hardware encoding.
 // Mono or stereo AAC audio is copied; anything else is normalized to stereo
 // 48kHz AAC: passthrough channel counts (notably multichannel) yield
 // segments that Chrome's MSE audio SourceBuffer rejects with
 // bufferAppendingError.
-// Ladder bitrates appear only in playlists, never here. With Copy set, the
-// offload, filter graph and rate control collapse to "-c:v copy".
+// With Copy set, the offload, filter graph and rate control collapse to
+// "-c:v copy".
 func BuildArgs(s Spec) []string {
 	args := []string{"-hide_banner", "-loglevel", "warning"}
 
@@ -160,6 +173,15 @@ func BuildArgs(s Spec) []string {
 	cv := Encoder(s)
 
 	var hwaccel string
+	if s.JetsonMMAPI && !s.SoftwareDecode && !s.Copy {
+		// A terminal device error after valid frames must fail the process.
+		args = append(args, "-max_error_rate", "0", "-c:v", s.CodecName+"_nvmpi")
+		// nvmpi defaults to eight-bit output. Request its documented
+		// high-bit-depth HEVC/VP9 layout for both the probe and actual transcode.
+		if (s.CodecName == "hevc" || s.CodecName == "vp9") && (s.BitDepth == 10 || s.BitDepth == 12) {
+			args = append(args, "-output_format", downloadPin(s.BitDepth))
+		}
+	}
 	switch cv {
 	case EncoderVAAPI:
 		hwaccel = "vaapi"
@@ -266,6 +288,8 @@ func BuildArgs(s Spec) []string {
 		if s.CodecName == "hevc" {
 			args = append(args, "-tag:v", "hvc1")
 		}
+	case EncoderJetson:
+		args = append(args, "-b:v", strconv.Itoa(max(128_000, s.BitRate)))
 	case EncoderVAAPI:
 		args = append(args, "-global_quality", fmt.Sprintf("%d", s.QF))
 		if s.VAAPILowPower {
@@ -382,9 +406,14 @@ func SegmentArgs(s Spec, startID int, pattern, init string) []string {
 // before the transcode finishes instead of waiting on a trailing moov atom.
 func MP4Args(s Spec) []string {
 	args := BuildArgs(s)
+	output := "pipe:1"
+	if s.JetsonMMAPI {
+		// The SDK can write diagnostics to stdout.
+		output = "pipe:3"
+	}
 	return append(args,
 		"-movflags", "frag_keyframe+empty_moov+faststart",
-		"-f", "mp4", "pipe:1",
+		"-f", "mp4", output,
 	)
 }
 

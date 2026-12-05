@@ -21,6 +21,8 @@ const (
 	EncoderVAAPI = "h264_vaapi"
 	EncoderNVENC = "h264_nvenc"
 
+	EncoderJetson = "h264_nvmpi"
+
 	QualityMax = "max"
 	CodecH264  = "h264"
 

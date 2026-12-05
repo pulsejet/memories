@@ -25,6 +25,8 @@ type Config struct {
 	TempDir   string `json:"tempdir" validate:"required"`
 	CacheDir_ string `json:"cacheDir"`
 
+	JetsonMMAPI bool `json:"jetsonMMAPI"`
+
 	NextcloudURL  string `json:"nextcloudUrl" validate:"required,http_url"`
 	AllowInsecure bool   `json:"allowInsecure"`
 	Bridge        Bridge `json:"bridge"`
@@ -140,6 +142,7 @@ func (c *Config) DescribeURL() string {
 func (c *Config) AutoDetect() error {
 	// Detect general configuration
 	if err := c.loadEnv(map[string]any{
+		"GO_VOD_JETSON_MMAPI":      &c.JetsonMMAPI,
 		"NEXTCLOUD_HOST":           &c.NextcloudURL,
 		"NEXTCLOUD_ALLOW_INSECURE": &c.AllowInsecure,
 		"GO_VOD_FFMPEG_PATH":       &c.FFmpeg,

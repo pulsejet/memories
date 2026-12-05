@@ -57,6 +57,12 @@ type Stream struct {
 	// initChunk signals the current run's init, like a segment chunk.
 	initChunk *Chunk
 
+	jetsonMu      sync.Mutex
+	jetsonChoice  jetsonChoice
+	jetsonPath    string
+	jetsonSkip    int
+	firstOutputAt time.Time // protected by mutex; cleared for each run
+
 	tonemapOnce sync.Once
 	vaapiOpenCL bool
 	nvencCUDA   bool
@@ -225,6 +231,9 @@ func (s *Stream) ServeFullVideo(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set(StreamOriginalHeader, "1")
 		w.WriteHeader(http.StatusNoContent)
 		return nil
+	}
+	if s.c.JetsonMMAPI {
+		return s.serveJetsonMP4(w, r)
 	}
 	args := ffmpeg.MP4Args(s.transcodeSpec(0, false))
 
@@ -399,6 +408,9 @@ func (s *Stream) spec(startAt float64, isHls bool) ffmpeg.Spec {
 		ChunkSize: s.m.tc.ChunkSize,
 		Copy:      s.quality == QUALITY_DIRECT && (!isHls || grid),
 		CodecName: s.m.probe.CodecName,
+		BitRate:   s.bitrate,
+
+		JetsonMMAPI: s.c.JetsonMMAPI,
 
 		VAAPI:           s.m.tc.VAAPI,
 		VAAPILowPower:   s.m.tc.VAAPILowPower,
@@ -437,7 +449,13 @@ func (s *Stream) transcode(startId int) {
 	initPath := ffmpeg.InitPath(s.m.tempDir, s.quality, s.run)
 	s.initChunk = NewChunk(-1)
 
-	args := ffmpeg.SegmentArgs(s.transcodeSpec(startAt, true), startNumber, s.getSegmentPath(-1), initPath)
+	spec, err := s.playbackSpec(startAt, true)
+	if err != nil {
+		log.Printf("%s-%s: %v", s.m.id, s.quality, err)
+		s.failChunks()
+		return
+	}
+	args := ffmpeg.SegmentArgs(spec, startNumber, s.getSegmentPath(-1), initPath)
 	coder := ffmpeg.Command(context.Background(), s.c.FFmpeg, args...)
 
 	// Log command, quoting the args as needed
@@ -452,7 +470,8 @@ func (s *Stream) transcode(startId int) {
 	s.coder = coder
 	s.exited = false
 
-	go s.supervise(coder, initPath, cmdStdOut, cmdStdErr)
+	startup := s.watchJetsonStartup(coder, spec)
+	go s.supervise(coder, initPath, cmdStdOut, cmdStdErr, startId, spec, startup)
 }
 
 // startCoder starts the command with stdout and stderr piped.
@@ -502,11 +521,11 @@ func (s *Stream) getSegmentPath(id int) string {
 }
 
 // Separate goroutine
-func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStdOut io.ReadCloser) {
+func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStdOut io.ReadCloser, holdTail bool) (pending int, published bool) {
 	defer cmdStdOut.Close()
 	stdoutReader := bufio.NewReader(cmdStdOut)
 	seen := make(map[int]bool)
-	initSeen := false
+	pending = -1
 
 	for {
 		s.mutex.Lock()
@@ -543,19 +562,21 @@ func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStd
 			s.mutex.Lock()
 			// The coder has changed; do nothing
 			if s.coder == coder {
-				// The muxer writes the init before listing any segment. Runs
-				// write identical inits, so keep the first: replacing it could
-				// delete a file ServeInit is about to open.
-				if !initSeen {
-					initSeen = true
-					if s.initPath == "" {
-						s.initPath = initPath
-					} else {
-						os.Remove(initPath)
-					}
-					s.initChunk.signal(true)
+				// FFmpeg may flush and list a shortened final fragment even when
+				// decoding failed. A following segment confirms the previous one;
+				// process success confirms the tail at EOF.
+				if holdTail {
+					// Track the unconfirmed file so a seek can clean it up.
+					s.createChunk(id)
+					id, pending = pending, id
 				}
-				s.createChunk(id).signal(true)
+				if id < 0 {
+					s.firstOutputAt = time.Now()
+					s.mutex.Unlock()
+					continue
+				}
+				s.publishSegment(id, initPath, !published)
+				published = true
 
 				// Check goal satisfied
 				if id >= s.goal {
@@ -566,6 +587,21 @@ func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStd
 			s.mutex.Unlock()
 		}
 	}
+	return pending, published
+}
+
+// Caller holds s.mutex and has checked that the run is still current.
+func (s *Stream) publishSegment(id int, initPath string, first bool) {
+	if first {
+		// Keep the original init available for readers while runs change.
+		if s.initPath == "" {
+			s.initPath = initPath
+		} else {
+			os.Remove(initPath)
+		}
+		s.initChunk.signal(true)
+	}
+	s.createChunk(id).signal(true)
 }
 
 func (s *Stream) monitorStderr(cmdStdErr io.ReadCloser) {
@@ -589,25 +625,50 @@ func (s *Stream) monitorStderr(cmdStdErr io.ReadCloser) {
 
 // supervise reads the coder's output to EOF before reaping it, since Wait
 // closes the pipes and would drop the final segment lines.
-func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.ReadCloser) {
+func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.ReadCloser, startID int, spec ffmpeg.Spec, startup *time.Timer) {
 	stderrDone := make(chan struct{})
 	go func() {
 		s.monitorStderr(stderr)
 		close(stderrDone)
 	}()
-	s.monitorTranscodeOutput(coder, initPath, stdout)
+	jetson := spec.JetsonMMAPI && !spec.Copy
+	pending, published := s.monitorTranscodeOutput(coder, initPath, stdout, jetson)
 	<-stderrDone
 	err := coder.Wait()
+	if startup != nil {
+		startup.Stop()
+	}
 
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	// Our own kills clear or replace s.coder first; nothing to do then.
 	if s.coder != coder {
+		if jetson && s.initPath != initPath {
+			_ = os.Remove(initPath)
+		}
 		return
 	}
+	if err == nil && pending >= 0 {
+		s.publishSegment(pending, initPath, !published)
+	}
 	if err != nil {
+		if jetson && s.initPath != initPath {
+			_ = os.Remove(initPath)
+		}
+		if pending >= 0 {
+			os.Remove(s.getSegmentPath(pending))
+		}
 		log.Printf("%s-%s: ffmpeg exited: %v", s.m.id, s.quality, err)
+	}
+
+	if jetson && s.initPath == "" && s.advanceJetson(spec) {
+		// The previous child has been reaped; wake init waiters to follow
+		// the replacement, and keep the pending chunk channels across runs.
+		s.initChunk.signal(false)
+		s.coder = nil
+		s.transcode(startID)
+		return
 	}
 
 	// Chunks still pending will never be produced, even on a clean exit
