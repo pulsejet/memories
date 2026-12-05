@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pulsejet/memories/go-vod/ffmpeg"
@@ -63,7 +67,7 @@ func (s *Stream) playbackSpec(start float64, hls bool) (ffmpeg.Spec, error) {
 			// Reserve a share of the remaining budget for every untried path.
 			end, _ := ctx.Deadline()
 			attempt, stop := context.WithTimeout(ctx, time.Until(end)/time.Duration(len(jetsonModes)-i))
-			err := ffmpeg.ProbeFrame(attempt, mode.apply(spec))
+			err := ffmpeg.ProbeJetsonFrame(attempt, mode.apply(spec))
 			stop()
 			if err != nil {
 				failures = append(failures, fmt.Errorf("software decode=%t encode=%t: %w", mode.DecodeSW, mode.EncodeSW, err))
@@ -116,6 +120,7 @@ func (s *Stream) jetsonCachePath(spec ffmpeg.Spec) string {
 	key, _ := json.Marshal([]any{1, s.m.etag, host, info.Size(), info.ModTime(), spec})
 	return filepath.Join(dir, fmt.Sprintf("jetson-%x.json", sha256.Sum256(key)))
 }
+
 func storeJetsonChoice(path string, choice jetsonChoice) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
@@ -131,12 +136,17 @@ func (s *Stream) invalidateJetsonChoice() {
 	if !s.c.JetsonMMAPI {
 		return
 	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 	s.jetsonMu.Lock()
 	defer s.jetsonMu.Unlock()
 	if s.jetsonPath != "" {
 		_ = os.Remove(s.jetsonPath)
 	}
-	s.jetsonChoice = jetsonChoice{}
+	// An active HLS run (or a published init) still needs this pipeline.
+	if s.coder == nil && s.initPath == "" {
+		s.jetsonChoice = jetsonChoice{}
+	}
 }
 
 // advanceJetson skips a combination that passed the probe but failed to
@@ -159,4 +169,110 @@ func (s *Stream) advanceJetson(failed ffmpeg.Spec) bool {
 		}
 	}
 	return false
+}
+
+// Stop a hardware run that passed the probe but stalls before publishing any
+// media. A published init pins the pipeline for the rest of the HLS stream.
+// The caller holds s.mutex.
+func (s *Stream) watchJetsonStartup(coder *exec.Cmd, spec ffmpeg.Spec) *time.Timer {
+	if !spec.JetsonMMAPI || spec.Copy || s.initPath != "" || (spec.SoftwareDecode && spec.SoftwareEncode) {
+		return nil
+	}
+	s.firstOutputAt = time.Time{}
+	wait := chunkWait
+	var startup *time.Timer
+	startup = time.AfterFunc(wait, func() {
+		s.mutex.Lock()
+		defer s.mutex.Unlock()
+		if s.coder != coder || s.initPath != "" || s.exited {
+			return
+		}
+		// The first fragment needs a second playlist entry or a clean exit.
+		// Give that confirmation one interval from observed progress.
+		if !s.firstOutputAt.IsZero() {
+			if left := wait - time.Since(s.firstOutputAt); left > 0 {
+				startup.Reset(left)
+				return
+			}
+		}
+		log.Printf("%s-%s: no first segment; stopping stalled Jetson path", s.m.id, s.quality)
+		coder.Process.Kill()
+	})
+	return startup
+}
+
+func (s *Stream) serveJetsonMP4(w http.ResponseWriter, r *http.Request) error {
+	spec, err := s.playbackSpec(0, false)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return err
+	}
+	args := ffmpeg.MP4Args(spec)
+
+	// SDK components may write diagnostics to stdout. Only fd 3 is media.
+	media, writer, err := os.Pipe()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return err
+	}
+	defer media.Close()
+	coder := ffmpeg.Command(r.Context(), s.c.FFmpeg, args...)
+	coder.ExtraFiles = []*os.File{writer}
+	log.Printf("%s-%s: %s", s.m.id, s.quality, strings.Join(ffmpeg.RedactArgs(coder.Args), " "))
+	coder.Stderr = os.Stderr
+	err = coder.Start()
+	writer.Close()
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return err
+	}
+
+	committed := false
+	buf := make([]byte, 64*1024)
+	for {
+		n, readErr := media.Read(buf)
+		if n > 0 {
+			if !committed {
+				w.Header().Set("Content-Type", "video/mp4")
+				committed = true
+			}
+			if _, err := w.Write(buf[:n]); err != nil {
+				coder.Process.Kill()
+				coder.Wait()
+				return err
+			}
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			if readErr != io.EOF {
+				err = readErr
+				coder.Process.Kill()
+			}
+			break
+		}
+	}
+	if waitErr := coder.Wait(); err == nil {
+		err = waitErr
+	}
+	if r.Context().Err() != nil {
+		return r.Context().Err()
+	}
+	if err == nil && !committed {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil {
+		s.invalidateJetsonChoice()
+		log.Printf("%s-%s: progressive transcode failed: %v", s.m.id, s.quality, err)
+		if committed {
+			// A status code can no longer be sent. Abort the HTTP body so a
+			// player can distinguish truncation from the end of a good MP4.
+			panic(http.ErrAbortHandler)
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+		return err
+	}
+
+	return nil
 }

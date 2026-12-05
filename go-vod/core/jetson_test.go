@@ -1,6 +1,9 @@
 package core
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +92,22 @@ test "$mode" = "$WORKS"
 	s.invalidateJetsonChoice()
 	_, err = os.Stat(s.jetsonPath)
 	require.ErrorIs(t, err, os.ErrNotExist)
+
+	// A progressive failure evicts the disk choice, but an HLS seek must
+	// keep using the encoder that produced the published init.
+	_, err = s.playbackSpec(0, true)
+	require.NoError(t, err)
+	s.initPath = "published-init"
+	t.Setenv("WORKS", "hw/sw")
+	s.invalidateJetsonChoice()
+	_, err = os.Stat(s.jetsonPath)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	seek, err := s.playbackSpec(8, true)
+	require.NoError(t, err)
+	require.False(t, seek.SoftwareEncode)
+	fresh, err := newStream("new-source").playbackSpec(8, true)
+	require.NoError(t, err)
+	require.True(t, fresh.SoftwareEncode)
 }
 
 // A probe and process startup may succeed before the first HLS frame stalls.
@@ -239,6 +258,44 @@ exit 69`)
 				require.Equal(t, "replacement", string(b))
 			} else {
 				require.NoFileExists(t, chunk)
+			}
+		})
+	}
+}
+
+func TestJetsonProgressiveMediaDescriptorAndFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		status     int
+		truncated  bool
+	}{
+		{"ok", "echo sdk-noise; printf MEDIA >&3", 200, false},
+		{"early", "echo sdk-noise; exit 69", 500, false},
+		{"late", "echo sdk-noise; printf MEDIA >&3; sleep .1; exit 69", 200, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newCopyManager(t, hevcProbeJSON, "", false, nil)
+			m.c.JetsonMMAPI = true
+			m.c.FFmpeg, _ = stubFFmpeg(t, `case " $* " in *" -f null "*) exit 0;; esac
+`+tc.body)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				m.ServeFullVideo(w, r, QUALITY_MAX)
+			}))
+			defer server.Close()
+			response, err := server.Client().Get(server.URL)
+			require.NoError(t, err)
+			defer response.Body.Close()
+			data, err := io.ReadAll(response.Body)
+			require.Equal(t, tc.status, response.StatusCode)
+			if tc.truncated {
+				require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			} else {
+				require.NoError(t, err)
+			}
+			if tc.status == 200 {
+				require.Equal(t, "MEDIA", string(data))
+			} else {
+				require.Empty(t, data)
 			}
 		})
 	}

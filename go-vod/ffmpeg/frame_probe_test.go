@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestProbeFrameChecksDecoderGraphInput(t *testing.T) {
+func TestProbeJetsonFrameChecksDecoderGraphInput(t *testing.T) {
 	for _, tc := range []struct {
 		name, lines, errorText string
 	}{
@@ -33,7 +33,7 @@ func TestProbeFrameChecksDecoderGraphInput(t *testing.T) {
 			spec.Bin = filepath.Join(t.TempDir(), "ffmpeg")
 			spec.JetsonMMAPI, spec.CodecName, spec.BitDepth = true, "hevc", 12
 			require.NoError(t, os.WriteFile(spec.Bin, []byte("#!/bin/sh\nprintf '%s\n' '"+tc.lines+"' >&2\n"), 0755))
-			err := ProbeFrame(context.Background(), spec)
+			err := ProbeJetsonFrame(context.Background(), spec)
 			if tc.errorText == "" {
 				require.NoError(t, err)
 			} else {

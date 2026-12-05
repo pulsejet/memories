@@ -20,11 +20,12 @@ import (
 type Config struct {
 	Bind string `json:"bind" validate:"required"`
 
-	JetsonMMAPI bool   `json:"jetsonMMAPI"`
-	FFmpeg      string `json:"ffmpeg" validate:"required"`
-	FFprobe     string `json:"ffprobe" validate:"required"`
-	TempDir     string `json:"tempdir" validate:"required"`
-	CacheDir_   string `json:"cacheDir"`
+	FFmpeg    string `json:"ffmpeg" validate:"required"`
+	FFprobe   string `json:"ffprobe" validate:"required"`
+	TempDir   string `json:"tempdir" validate:"required"`
+	CacheDir_ string `json:"cacheDir"`
+
+	JetsonMMAPI bool `json:"jetsonMMAPI"`
 
 	NextcloudURL  string `json:"nextcloudUrl" validate:"required,http_url"`
 	AllowInsecure bool   `json:"allowInsecure"`

@@ -146,7 +146,9 @@ The Jetson backend uses FFmpeg's nvmpi codecs. The [community Jetson image and C
 2. In Memories administration, set the external transcoder connection address to `go-vod:47788` and enable the external transcoder.
 3. Play a video and select a rendition smaller than the source. Check the go-vod logs for `-c:v h264_nvmpi` in the FFmpeg command to verify hardware encoding. A direct-copy stream skips encoding.
 
-The community image sets `GO_VOD_JETSON_MMAPI=true` on the go-vod service. For a custom installation, set this variable yourself and supply an FFmpeg build with the nvmpi codecs. go-vod tests one frame of the source for each rendition, trying hardware decode and encode first, then software decode with hardware encode, hardware decode with software encode, and finally software for both. Software encoding requires FFmpeg with libx264. Successful choices are cached in the transcoder cache directory by source revision and video settings.
+The community image sets `GO_VOD_JETSON_MMAPI=true` on the go-vod service. For a custom installation, set this variable yourself and build FFmpeg with the [matching nvmpi fork and FFmpeg patches](https://github.com/danhansen/go-vod-jetson). go-vod tests one frame of the source for each rendition, trying hardware decode and encode first, then software decode with hardware encode, hardware decode with software encode, and finally software for both. Software encoding requires FFmpeg with libx264. Successful choices are cached in the transcoder cache directory by source revision and video settings.
+
+The probe requests P010 or P012 for 10- and 12-bit HEVC and VP9 input and checks the decoded depth. Unsupported profiles, such as 12-bit HEVC 4:4:4 on the tested Xavier NX setup, fall back to software decoding. See the [nvmpi fork](https://github.com/danhansen/jetson-nvmpi) for the decoder, JPEG and encoder fixes bundled by the image.
 
 ## Internal Transcoder
 

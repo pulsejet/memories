@@ -17,7 +17,8 @@ import (
 // (no live server state), so argument building stays pure: the same Spec
 // always yields the same argv, reviewable and testable without binaries.
 //
-// The zero value selects software x264.
+// The zero value selects software x264. Set VAAPI or NVENC (never both;
+// VAAPI wins) for hardware. JetsonMMAPI overrides both.
 //
 // Fields tagged `hwprobe:"key"` can decide whether an encode graph works
 // on this host; see HWProbeKey.
@@ -68,7 +69,6 @@ type Spec struct {
 	// VAAPI selects h264_vaapi on VAAPIDevice; VAAPILowPower adds
 	// "-low_power 1" for fixed-function encode blocks.
 	VAAPI, VAAPILowPower bool `hwprobe:"key"`
-
 	// VAAPIDevice is the VA-API render node; empty selects /dev/dri/renderD128.
 	VAAPIDevice string `hwprobe:"key"`
 	// VAAPIOpenCL enables GPU HDR tonemapping after a successful interop probe.
@@ -112,9 +112,10 @@ func HWProbeKey(s Spec) Spec {
 	return s
 }
 
-// Encoder resolves the video encoder: stream copy, then the host Jetson
-// override, then the requested VAAPI or NVENC backend, then x264. The only other stream-copy fast path (original h264
-// served as-is for progressive download) bypasses argument building entirely.
+// Encoder resolves the video encoder: stream copy, then Jetson MMAPI,
+// then VAAPI, then NVENC, then software x264. The only other stream-copy
+// fast path (original h264 served as-is for progressive download) bypasses
+// argument building entirely.
 func Encoder(s Spec) string {
 	switch {
 	case s.Copy:
@@ -154,13 +155,14 @@ func Encoder(s Spec) string {
 // the downscale so it runs on fewer pixels), then transpose for rotated
 // sources (software transpose drops to CPU and re-uploads after),
 // fixed mapping (first video re-encoded, optional first audio), and
-// encoder-specific rate control.
+// constant-quality rate control per encoder (crf / global_quality / cq).
+// Jetson MMAPI uses the rendition bitrate for hardware encoding.
 // Mono or stereo AAC audio is copied; anything else is normalized to stereo
 // 48kHz AAC: passthrough channel counts (notably multichannel) yield
 // segments that Chrome's MSE audio SourceBuffer rejects with
 // bufferAppendingError.
-// With Copy set, the
-// offload, filter graph and rate control collapse to "-c:v copy".
+// With Copy set, the offload, filter graph and rate control collapse to
+// "-c:v copy".
 func BuildArgs(s Spec) []string {
 	args := []string{"-hide_banner", "-loglevel", "warning"}
 
@@ -400,13 +402,18 @@ func SegmentArgs(s Spec, startID int, pattern, init string) []string {
 }
 
 // MP4Args extends BuildArgs for progressive ("full video") downloads on
-// a dedicated media descriptor: empty moov up front plus keyframe fragments, so playback starts
+// stdout: empty moov up front plus keyframe fragments, so playback starts
 // before the transcode finishes instead of waiting on a trailing moov atom.
 func MP4Args(s Spec) []string {
 	args := BuildArgs(s)
+	output := "pipe:1"
+	if s.JetsonMMAPI {
+		// The SDK can write diagnostics to stdout.
+		output = "pipe:3"
+	}
 	return append(args,
 		"-movflags", "frag_keyframe+empty_moov+faststart",
-		"-f", "mp4", "pipe:3",
+		"-f", "mp4", output,
 	)
 }
 

@@ -232,77 +232,58 @@ func (s *Stream) ServeFullVideo(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusNoContent)
 		return nil
 	}
-	spec, err := s.playbackSpec(0, false)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return err
+	if s.c.JetsonMMAPI {
+		return s.serveJetsonMP4(w, r)
 	}
-	args := ffmpeg.MP4Args(spec)
+	args := ffmpeg.MP4Args(s.transcodeSpec(0, false))
 
-	// SDK components may write diagnostics to stdout. Only fd 3 is media.
-	media, writer, err := os.Pipe()
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return err
-	}
-	defer media.Close()
-	coder := ffmpeg.Command(r.Context(), s.c.FFmpeg, args...)
-	coder.ExtraFiles = []*os.File{writer}
+	coder := ffmpeg.Command(context.Background(), s.c.FFmpeg, args...)
 	log.Printf("%s-%s: %s", s.m.id, s.quality, strings.Join(ffmpeg.RedactArgs(coder.Args), " "))
-	coder.Stderr = os.Stderr
-	err = coder.Start()
-	writer.Close()
+
+	cmdStdOut, cmdStdErr, err := startCoder(coder)
 	if err != nil {
+		log.Printf("%s-%s: ffmpeg failed to start: %v", s.m.id, s.quality, err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return err
 	}
+	stderrDone := make(chan struct{})
+	go func() {
+		s.monitorStderr(cmdStdErr)
+		close(stderrDone)
+	}()
 
-	committed := false
-	buf := make([]byte, 64*1024)
+	// Write to response
+	defer cmdStdOut.Close()
+	stdoutReader := bufio.NewReader(cmdStdOut)
+
+	w.Header().Set("Content-Type", "video/mp4")
+	w.WriteHeader(http.StatusOK)
+
+	// Write data, flusing every 1MB
+	buf := make([]byte, 1024*1024)
 	for {
-		n, readErr := media.Read(buf)
-		if n > 0 {
-			if !committed {
-				w.Header().Set("Content-Type", "video/mp4")
-				committed = true
+		n, err := stdoutReader.Read(buf)
+		if err != nil {
+			if err == io.EOF {
+				break
 			}
-			if _, err := w.Write(buf[:n]); err != nil {
-				coder.Process.Kill()
-				coder.Wait()
-				return err
-			}
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
-			}
-		}
-		if readErr != nil {
-			if readErr != io.EOF {
-				err = readErr
-				coder.Process.Kill()
-			}
+			log.Printf("FATAL: ffmpeg command failed with %s\n", err)
 			break
 		}
-	}
-	if waitErr := coder.Wait(); err == nil {
-		err = waitErr
-	}
-	if r.Context().Err() != nil {
-		return r.Context().Err()
-	}
-	if err == nil && !committed {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil {
-		s.invalidateJetsonChoice()
-		log.Printf("%s-%s: progressive transcode failed: %v", s.m.id, s.quality, err)
-		if committed {
-			// A status code can no longer be sent. Abort the HTTP body so a
-			// player can distinguish truncation from the end of a good MP4.
-			panic(http.ErrAbortHandler)
+
+		_, err = w.Write(buf[:n])
+		if err != nil {
+			log.Printf("%s-%s: client closed connection", s.m.id, s.quality)
+			log.Println(err)
+			break
 		}
-		w.WriteHeader(http.StatusInternalServerError)
-		return err
+		w.(http.Flusher).Flush()
 	}
+
+	// Terminate ffmpeg; Wait closes the pipes, so drain stderr first
+	coder.Process.Kill()
+	<-stderrDone
+	coder.Wait()
 
 	return nil
 }
@@ -487,31 +468,9 @@ func (s *Stream) transcode(startId int) {
 		return
 	}
 	s.coder = coder
-	s.firstOutputAt = time.Time{}
 	s.exited = false
 
-	// A successful frame probe can still be followed by a stalled encoder.
-	// Only switch before publishing the first init; subsequent HLS runs must
-	// produce media compatible with the init the player already received.
-	var startup *time.Timer
-	if spec.JetsonMMAPI && !spec.Copy && s.initPath == "" && !(spec.SoftwareDecode && spec.SoftwareEncode) {
-		startup = time.AfterFunc(chunkWait, func() {
-			s.mutex.Lock()
-			defer s.mutex.Unlock()
-			if s.coder == coder && s.initPath == "" && !s.exited {
-				// Holding the first fragment needs a second playlist entry or EOF.
-				// Give that confirmation one interval from observed progress.
-				if !s.firstOutputAt.IsZero() {
-					if left := chunkWait - time.Since(s.firstOutputAt); left > 0 {
-						startup.Reset(left)
-						return
-					}
-				}
-				log.Printf("%s-%s: no first segment; stopping stalled Jetson path", s.m.id, s.quality)
-				coder.Process.Kill()
-			}
-		})
-	}
+	startup := s.watchJetsonStartup(coder, spec)
 	go s.supervise(coder, initPath, cmdStdOut, cmdStdErr, startId, spec, startup)
 }
 
@@ -634,6 +593,7 @@ func (s *Stream) monitorTranscodeOutput(coder *exec.Cmd, initPath string, cmdStd
 // Caller holds s.mutex and has checked that the run is still current.
 func (s *Stream) publishSegment(id int, initPath string, first bool) {
 	if first {
+		// Keep the original init available for readers while runs change.
 		if s.initPath == "" {
 			s.initPath = initPath
 		} else {
@@ -671,7 +631,8 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		s.monitorStderr(stderr)
 		close(stderrDone)
 	}()
-	pending, published := s.monitorTranscodeOutput(coder, initPath, stdout, spec.JetsonMMAPI && !spec.Copy)
+	jetson := spec.JetsonMMAPI && !spec.Copy
+	pending, published := s.monitorTranscodeOutput(coder, initPath, stdout, jetson)
 	<-stderrDone
 	err := coder.Wait()
 	if startup != nil {
@@ -683,7 +644,7 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 
 	// Our own kills clear or replace s.coder first; nothing to do then.
 	if s.coder != coder {
-		if s.initPath != initPath {
+		if jetson && s.initPath != initPath {
 			_ = os.Remove(initPath)
 		}
 		return
@@ -692,7 +653,7 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		s.publishSegment(pending, initPath, !published)
 	}
 	if err != nil {
-		if s.initPath != initPath {
+		if jetson && s.initPath != initPath {
 			_ = os.Remove(initPath)
 		}
 		if pending >= 0 {
@@ -701,7 +662,7 @@ func (s *Stream) supervise(coder *exec.Cmd, initPath string, stdout, stderr io.R
 		log.Printf("%s-%s: ffmpeg exited: %v", s.m.id, s.quality, err)
 	}
 
-	if spec.JetsonMMAPI && !spec.Copy && s.initPath == "" && s.advanceJetson(spec) {
+	if jetson && s.initPath == "" && s.advanceJetson(spec) {
 		// The previous child has been reaped; wake init waiters to follow
 		// the replacement, and keep the pending chunk channels across runs.
 		s.initChunk.signal(false)

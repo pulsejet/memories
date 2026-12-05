@@ -43,3 +43,9 @@ func TestJetsonHighBitDepthDecoderOutput(t *testing.T) {
 	s.SoftwareDecode = true
 	require.NotContains(t, BuildArgs(s), "-output_format")
 }
+
+func TestJetsonMP4MediaDescriptor(t *testing.T) {
+	s := baseSpec()
+	s.JetsonMMAPI = true
+	require.Contains(t, MP4Args(s), "pipe:3")
+}
