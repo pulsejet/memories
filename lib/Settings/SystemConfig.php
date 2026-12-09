@@ -77,6 +77,10 @@ final class SystemConfig
         // Disable transcoding
         'memories.vod.disable' => true,
 
+        // Single-node playback control credential. Empty keeps the normal PHP segment path.
+        'memories.vod.playback_key_file' => '',
+        'memories.vod.playback_team_folders' => false,
+
         // VA-API configuration options
         'memories.vod.vaapi' => false,  // Transcode with VA-API
         'memories.vod.vaapi.low_power' => false, // Use low_power mode for VA-API

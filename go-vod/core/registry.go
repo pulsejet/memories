@@ -14,8 +14,12 @@ type Registry struct {
 	idle    chan IdleEvent
 	mu      sync.Mutex
 	members map[string]*Manager
-	gen     atomic.Uint64
-	sf      singleflight.Group
+	// Changes whenever grants are invalidated; issue only against the epoch checked by Nextcloud.
+	playbackEpoch            string
+	observedPlaybackRevision string
+	playbackPolicyMu         sync.Mutex
+	gen                      atomic.Uint64
+	sf                       singleflight.Group
 }
 
 type IdleEvent struct {
@@ -39,9 +43,10 @@ type ManagerParams struct {
 
 func NewRegistry(cfg *config.Config, idle chan IdleEvent) *Registry {
 	return &Registry{
-		cfg:     cfg,
-		idle:    idle,
-		members: make(map[string]*Manager),
+		cfg:           cfg,
+		idle:          idle,
+		members:       make(map[string]*Manager),
+		playbackEpoch: newPlaybackSecret(),
 	}
 }
 

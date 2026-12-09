@@ -271,11 +271,24 @@ final class VideoController extends ApiController
                 throw Exceptions::MissingParameter('client (invalid)');
             }
 
-            // Get file
-            $file = $this->fs->getUserFile($fileid);
+            // Read the policy epoch before resolving access. A concurrent invalidation
+            // then prevents Go-VOD from turning an obsolete decision into a grant.
+            $playbackHeaders = $this->playbackHeaders($client, $profile, $liveid);
+
+            if ($playbackHeaders) {
+                [$file, $eligible] = $this->fs->getFileForPlaybackGrant($fileid);
+                $expires = $eligible ? $this->playbackAuthenticationExpiry() : null;
+                if (null === $expires) {
+                    $playbackHeaders = [];
+                } elseif ($expires > 0) {
+                    $playbackHeaders['X-Memories-Playback-Expires'] = (string) $expires;
+                }
+            } else {
+                $file = $this->fs->getUserFile($fileid);
+            }
             $etag = $file->getEtag();
 
-            return $this->util->guardExDirect(function (Http\IOutput $out) use ($client, $fileid, $profile, $etag, $liveid): void {
+            return $this->util->guardExDirect(function (Http\IOutput $out) use ($client, $fileid, $profile, $etag, $liveid, $playbackHeaders): void {
                 try {
                     $status = $this->getUpstream(
                         out: $out,
@@ -284,6 +297,7 @@ final class VideoController extends ApiController
                         profile: $profile,
                         etag: $etag,
                         liveid: $liveid,
+                        playbackHeaders: $playbackHeaders,
                     );
                     if (303 === $status) {
                         return; // redirect already sent
@@ -311,6 +325,67 @@ final class VideoController extends ApiController
         });
     }
 
+    private function playbackAuthenticationExpiry(): ?int
+    {
+        // The file resolver and grant eligibility already checked public shares.
+        if (null !== $this->request->getParam('token')) {
+            return 0;
+        }
+
+        try {
+            $id = $this->session->get('app_password');
+            // Ask Nextcloud for the token actually associated with the session.
+            // An Authorization header alone does not establish how it logged in.
+            $provider = \OCP\Server::get(\OCP\Authentication\Token\IProvider::class);
+            $token = $provider->getToken(\is_string($id) ? $id : $this->session->getId());
+
+            return $token instanceof \OC\Authentication\Token\PublicKeyToken ? ($token->getExpires() ?? 0) : null;
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    private function playbackHeaders(string $client, string $profile, string $liveid): array
+    {
+        $path = $this->systemConfig->get('memories.vod.playback_key_file');
+        if ('' === $path || '' !== $liveid || 'index.m3u8' === $profile
+            || !\defined('MEMORIES_PLAYBACK_REQUEST_POLICY')
+            || (!str_ends_with($profile, '.m3u8') && !str_ends_with($profile, '.m4s'))) {
+            return [];
+        }
+
+        // Authentication may have started before the permission change even
+        // when this handler was entered later. Check again after sampling Go-VOD's epoch.
+        $key = trim((string) @file_get_contents($path));
+        if (\strlen($key) < 32) {
+            return [];
+        }
+
+        $headers = ['Authorization' => 'Bearer '.$key];
+
+        try {
+            $server = $this->binExt->getGoVodServer($client);
+            $reply = $this->clientService->newClient()->get("http://{$server}/playback-control/epoch", [
+                'headers' => $headers,
+                'timeout' => 1,
+                'allow_redirects' => false,
+                'nextcloud' => ['allow_local_address' => true],
+            ]);
+            $epoch = (string) $reply->getBody();
+            // Nextcloud may have loaded its user session before reaching this
+            // controller. Use the snapshot captured before PHP bootstrapped to
+            // reject grants across a concurrent change in permissions.
+            if (200 === $reply->getStatusCode() && preg_match('/^[A-Za-z0-9_-]{43}$/D', $epoch)
+                && hash_equals((string) \constant('MEMORIES_PLAYBACK_REQUEST_POLICY'), $reply->getHeader('X-Memories-Playback-Policy'))) {
+                return $headers + ['X-Memories-Playback-Epoch' => $epoch];
+            }
+        } catch (\Exception) {
+            // Continue through ordinary authenticated playback.
+        }
+
+        return [];
+    }
+
     private function getUpstream(
         Http\IOutput $out,
         string $client,
@@ -318,6 +393,7 @@ final class VideoController extends ApiController
         string $profile,
         string $etag,
         string $liveid,
+        array $playbackHeaders,
     ): int {
         $this->binExt->ensureGoVod();
 
@@ -347,7 +423,8 @@ final class VideoController extends ApiController
                 'json' => $data,
                 'headers' => [
                     'X-Go-Vod-Version' => BinExt::GOVOD_VER,
-                ],
+                ] + $playbackHeaders,
+                ...($playbackHeaders ? ['allow_redirects' => false] : []),
                 'stream' => true,
                 'http_errors' => false,
                 'timeout' => 0,
@@ -367,6 +444,18 @@ final class VideoController extends ApiController
         }
 
         if (200 === $returnCode) {
+            if ($playbackHeaders && preg_match('/^[A-Za-z0-9_-]{43}$/D', $grant = $response->getHeader('X-Memories-Playback-Grant'))) {
+                $path = parse_url($this->request->getRequestUri(), PHP_URL_PATH);
+                if (\is_string($path) && preg_match('#^(/[a-zA-Z0-9_./-]*/transcode/'.preg_quote($client, '#').'/'.$fileid.'/)[a-zA-Z0-9_.-]+$#D', $path, $match)) {
+                    setcookie('memories_playback', $grant, [
+                        'path' => $match[1],
+                        'expires' => (int) $response->getHeader('X-Memories-Playback-Expires'),
+                        'secure' => true,
+                        'httponly' => true,
+                        'samesite' => 'Strict',
+                    ]);
+                }
+            }
             foreach (['Content-Type', 'Content-Length'] as $name) {
                 $value = $response->getHeader($name);
                 if ('' !== $value) {

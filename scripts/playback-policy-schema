@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Render the Team Folders policy generation schema for a disposable Nextcloud database."""
+
+import argparse
+import re
+
+# Treat these as revocations when committed, including changes performed by
+# cleanup jobs that may not dispatch Nextcloud's ordinary request events.
+POLICY_EVENTS = {
+    **dict.fromkeys(("group_folders", "group_folders_acl", "group_folders_groups",
+                     "group_user", "share", "users"), ("INSERT", "UPDATE", "DELETE")),
+    # Exclude last_activity and last_check. Playback should not invalidate
+    # itself when Nextcloud records that the browser is still active.
+    "authtoken": ("UPDATE OF uid, token, type, scope, expires, password_invalid", "DELETE"),
+    # Nextcloud's committed file revision, name and ancestry are relevant.
+    # New unrelated file rows, scan metadata and thumbnails do not revoke.
+    "filecache": ("UPDATE OF etag, storage, path_hash, parent, permissions", "DELETE"),
+    "preferences": ("INSERT", "UPDATE", "DELETE"),
+    "appconfig": ("INSERT", "UPDATE", "DELETE"),
+}
+
+
+def policy_setting_filter(table, operation):
+    if table == "preferences":
+        # File access depends on whether the local account is enabled.
+        clause = "{row}.appid = 'core' AND {row}.configkey = 'enabled'"
+    else:
+        # A provider can acquire new access rules while a grant is active.
+        # Check the grant against the current configuration as well as ACLs.
+        clause = "{row}.appid IN ('files_accesscontrol', 'files_sharing', 'groupfolders', 'memories', 'workflowengine')"
+    selected = []
+    if operation != "INSERT":
+        selected.append("(" + clause.format(row="OLD") + ")")
+    if operation != "DELETE":
+        selected.append("(" + clause.format(row="NEW") + ")")
+    predicate = " OR ".join(selected)
+    return f"WHEN ({predicate})"
+
+
+def sql(dialect, prefix):
+    generation = prefix + "memories_playback_policy"
+    lines = [
+        "BEGIN;",
+        f"CREATE TABLE {generation} (singleton integer PRIMARY KEY CHECK (singleton = 1),"
+        " generation bigint NOT NULL CHECK (generation >= 0));",
+        f"INSERT INTO {generation} VALUES (1, 0);",
+    ]
+    advance = f"UPDATE {generation} SET generation = generation + 1 WHERE singleton = 1;"
+    if dialect == "postgresql":
+        function = prefix + "memories_advance_playback_policy"
+        lines.extend([
+            f"CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql AS $$",
+            f"BEGIN {advance} RETURN NULL; END;",
+            "$$;",
+        ])
+    active = []
+    for name, operations in POLICY_EVENTS.items():
+        table = prefix + name
+        trigger = prefix + "memories_policy_" + name
+        per_event = dialect == "sqlite" or name in ("preferences", "appconfig", "authtoken", "filecache")
+        if dialect == "postgresql" and not per_event:
+            events = " OR ".join((*operations, "TRUNCATE"))
+            lines.append(f"CREATE TRIGGER {trigger} AFTER {events} "
+                         f"ON {table} FOR EACH STATEMENT EXECUTE FUNCTION {function}();")
+            emitted = [trigger]
+        else:
+            emitted = []
+            for operation in operations:
+                kind = operation.split()[0]
+                event = f"{trigger}_{kind.lower()}"
+                predicate = policy_setting_filter(name, kind) if name in ("preferences", "appconfig") else ""
+                if operation.startswith("UPDATE OF "):
+                    columns = operation.removeprefix("UPDATE OF ").split(", ")
+                    changed = " OR ".join(f"OLD.{column} IS DISTINCT FROM NEW.{column}" for column in columns)
+                    predicate = f"WHEN ({changed})"
+                if dialect == "postgresql":
+                    lines.append(f"CREATE TRIGGER {event} AFTER {operation} ON {table} "
+                                 f"FOR EACH ROW {predicate} EXECUTE FUNCTION {function}();")
+                else:
+                    lines.append(f"CREATE TRIGGER {event} AFTER {operation} ON {table} "
+                                 f"{predicate} BEGIN {advance} END;")
+                emitted.append(event)
+            if dialect == "postgresql":
+                event = f"{trigger}_truncate"
+                lines.append(f"CREATE TRIGGER {event} AFTER TRUNCATE ON {table} "
+                             f"FOR EACH STATEMENT EXECUTE FUNCTION {function}();")
+                emitted.append(event)
+        for event in emitted:
+            if dialect == "postgresql":
+                active.append("EXISTS (SELECT 1 FROM pg_catalog.pg_trigger "
+                              f"WHERE tgname = '{event}' AND tgrelid = '{table}'::regclass "
+                              "AND tgenabled IN ('O', 'A'))")
+            else:
+                active.append("EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' "
+                              f"AND name = '{event}' AND tbl_name = '{table}')")
+    # Expose a row only while every configured trigger is present and active.
+    lines.append(
+        f"CREATE VIEW {generation}_active AS SELECT generation FROM {generation} "
+        "WHERE singleton = 1 AND " + " AND ".join(active) + ";"
+    )
+    lines.append("COMMIT;")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("dialect", choices=("sqlite", "postgresql"))
+    parser.add_argument("--prefix", default="oc_")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-z_][a-z0-9_]{0,21}", args.prefix):
+        parser.error("expected a lowercase SQL identifier prefix")
+    print(sql(args.dialect, args.prefix))
+
+
+if __name__ == "__main__":
+    main()

@@ -17,7 +17,6 @@ import (
 	"github.com/pulsejet/memories/go-vod/bridge"
 	"github.com/pulsejet/memories/go-vod/config"
 	"github.com/pulsejet/memories/go-vod/core"
-	"github.com/pulsejet/memories/go-vod/ffmpeg"
 )
 
 type Server struct {
@@ -46,6 +45,12 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("GET /ping", s.handlePing)
 	mux.HandleFunc("POST /vod", s.handleVod)
+	if s.cfg.PlaybackControlKey != "" {
+		mux.HandleFunc("GET /playback-control/epoch", s.playbackBarrier)
+		mux.HandleFunc("POST /playback-control/invalidate", s.playbackBarrier)
+		mux.HandleFunc("POST /playback-control/revoke/{client}/{file}", s.revokePlayback)
+		mux.HandleFunc("GET /playback/{client}/{file}/{leaf}", s.handlePlayback)
+	}
 	if s.bridge != nil {
 		mux.Handle("GET /bridge", s.bridge)
 	}
@@ -171,25 +176,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, req VodRequest) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
+		s.maybeIssuePlayback(w, r, req, manager)
 		WriteM3U8(w, body)
-	case strings.HasSuffix(leaf, "-init.m4s"):
-		quality, ok := ffmpeg.ParseInitName(leaf)
-		if !ok {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if !manager.ServeInit(w, quality) {
-			w.WriteHeader(http.StatusNotFound)
-		}
 	case strings.HasSuffix(leaf, ".m4s"):
-		quality, id, err := ffmpeg.ParseSegmentName(leaf)
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if !manager.ServeChunk(w, quality, id) {
-			w.WriteHeader(http.StatusNotFound)
-		}
+		s.maybeIssuePlayback(w, r, req, manager)
+		serveSegment(w, manager, leaf)
 	case strings.HasSuffix(leaf, ".mp4"):
 		manager.ServeFullVideo(w, r, strings.TrimSuffix(leaf, ".mp4"))
 	case core.IsStoryboardLeaf(leaf):
