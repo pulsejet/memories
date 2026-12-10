@@ -300,6 +300,7 @@ OC.L10N.register(
     "Mark person in preview" : "Маркиране на лице в предварителен преглед",
     "Home" : "Начало",
     "Share folder" : "Споделяне на папка",
+    "Upload files" : "Качване на файлове",
     "Move left" : "Преместване наляво",
     "Move right" : "Преместване надясно",
     "Upload failed" : "Неуспешно качване",

@@ -158,6 +158,7 @@ OC.L10N.register(
     "Free" : "Brīvs",
     "Original" : "Oriģināls",
     "Not now" : "Ne tagad",
+    "Shared by {user}" : "Koplietoja {user}",
     "Failed to delete {fileName}." : "Neizdevās izdzēst {fileName}",
     "Failed to favorite files." : "Neizdevās pievienot datnes izlasei.",
     "Failed to favorite some files." : "Dažas datnes neizdevās pievienot izlasei.",

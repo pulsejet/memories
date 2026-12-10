@@ -39,6 +39,7 @@
     "Month" : "Månad",
     "Day" : "Dag",
     "Minute" : "Minutt",
+    "Title" : "Tittel",
     "Description" : "Skildring",
     "Empty" : "Tom",
     "Reset" : "Tilbakestill",
@@ -55,6 +56,7 @@
     "Descending" : "Søkkjande",
     "Deleted photos will appear here." : "Sletta bilete vil kome opp her.",
     "Home" : "Heim",
+    "Upload files" : "Last opp filer",
     "Empty trash?" : "Tøm papirkorga?",
     "Empty trash" : "Tøm papirkorga",
     "Upload failed" : "Feil ved opplasting",
@@ -71,8 +73,11 @@
     "Pause" : "Pause",
     "None" : "Ingen",
     "_{n} item_::_{n} items_" : ["{n} oppføring","{n} oppføringar"],
+    "Shared by {user}" : "Delt av {user}",
     "Trash emptied" : "Papirkorga er tømt",
     "Setup" : "Oppsett",
+    "Yes" : "Ja",
+    "No" : "Nei",
     "Choose {file}" : "Vel {file}",
     "Choose" : "Vel"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"

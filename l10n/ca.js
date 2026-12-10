@@ -101,6 +101,7 @@ OC.L10N.register(
     "Update" : "Actualitza",
     "Loading …" : "Carregant …",
     "Move" : "Mou",
+    "Choose a folder" : "Trieu una carpeta",
     "Password protected" : "Protegit amb contrasenya",
     "Expires" : "Venç",
     "Read only" : "Només de lectura",

@@ -130,6 +130,7 @@ OC.L10N.register(
     "Merge with different person" : "Unisci ad un'altra persona",
     "Home" : "Home",
     "Share folder" : "Condividi cartella",
+    "Upload files" : "Carica file",
     "Unsaved changes" : "Modifiche non salvate",
     "Drop changes" : "Scarta le modifiche",
     "edited" : "modificato",
