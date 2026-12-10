@@ -62,6 +62,12 @@
         @change="updateConnect($event.target.value)"
       />
 
+      {{
+        t(
+          'memories',
+          'Serve eligible video segments directly from Go-VOD. Requires a configured proxy and playback policy reader.',
+        )
+      }}
       <NcCheckboxRadioSwitch
         :disabled="!enableTranscoding"
         v-model="systemConfig['memories.vod.playback.enabled']"
@@ -70,12 +76,6 @@
       >
         {{ t('memories', 'Enable HLS playback grants') }}
       </NcCheckboxRadioSwitch>
-      {{
-        t(
-          'memories',
-          'Serve eligible video segments directly from Go-VOD. Requires a configured proxy and playback policy reader.',
-        )
-      }}
 
       <NcTextField
         type="number"
