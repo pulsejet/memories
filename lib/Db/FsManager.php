@@ -540,6 +540,19 @@ final class FsManager
 
     private function supportsTeamFolderPlayback(\OCA\GroupFolders\Mount\GroupMountPoint $mount): bool
     {
+        // The admin setting allows delegation only if the live policy view
+        // confirms that all Team Folders triggers are present and enabled.
+        $connection = \OCP\Server::get(\OCP\IDBConnection::class);
+        $policy = $connection->getQueryBuilder()
+            ->select('team_folders')
+            ->from('memories_playback_policy_active')
+            ->executeQuery()
+            ->fetchOne()
+        ;
+        if (1 !== (int) $policy) {
+            return false;
+        }
+
         $backends = \OCP\Server::get(\OCP\IGroupManager::class)->getBackends();
         if (1 !== \count($backends) || !reset($backends) instanceof \OC\Group\Database
             || true !== $mount->getStorage()?->isLocal() || $mount->getFolder()->isTeamSpace()) {
@@ -556,7 +569,7 @@ final class FsManager
             }
         }
 
-        $acl = \OCP\Server::get(\OCP\IDBConnection::class)->getQueryBuilder();
+        $acl = $connection->getQueryBuilder();
         $acl->select('fileid')->from('group_folders_acl')
             ->where($acl->expr()->notIn('mapping_type', $acl->createNamedParameter(['user', 'group'], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY)))
             ->setMaxResults(1)

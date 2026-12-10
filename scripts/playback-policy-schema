@@ -7,8 +7,7 @@ import re
 # Treat these as revocations when committed, including changes performed by
 # cleanup jobs that may not dispatch Nextcloud's ordinary request events.
 POLICY_EVENTS = {
-    **dict.fromkeys(("group_folders", "group_folders_acl", "group_folders_groups",
-                     "group_user", "share", "users"), ("INSERT", "UPDATE", "DELETE")),
+    **dict.fromkeys(("group_user", "share", "users"), ("INSERT", "UPDATE", "DELETE")),
     # Exclude last_activity and last_check. Playback should not invalidate
     # itself when Nextcloud records that the browser is still active.
     "authtoken": ("UPDATE OF uid, token, type, scope, expires, password_invalid", "DELETE"),
@@ -18,6 +17,11 @@ POLICY_EVENTS = {
     "preferences": ("INSERT", "UPDATE", "DELETE"),
     "appconfig": ("INSERT", "UPDATE", "DELETE"),
 }
+
+TEAM_FOLDER_EVENTS = dict.fromkeys(
+    ("group_folders", "group_folders_acl", "group_folders_groups"),
+    ("INSERT", "UPDATE", "DELETE"),
+)
 
 
 def policy_setting_filter(table, operation):
@@ -37,7 +41,7 @@ def policy_setting_filter(table, operation):
     return f"WHEN ({predicate})"
 
 
-def sql(dialect, prefix):
+def sql(dialect, prefix, team_folders):
     generation = prefix + "memories_playback_policy"
     lines = [
         "BEGIN;",
@@ -54,7 +58,8 @@ def sql(dialect, prefix):
             "$$;",
         ])
     active = []
-    for name, operations in POLICY_EVENTS.items():
+    policy_events = POLICY_EVENTS | TEAM_FOLDER_EVENTS if team_folders else POLICY_EVENTS
+    for name, operations in policy_events.items():
         table = prefix + name
         trigger = prefix + "memories_policy_" + name
         per_event = dialect == "sqlite" or name in ("preferences", "appconfig", "authtoken", "filecache")
@@ -98,7 +103,8 @@ def sql(dialect, prefix):
     enabled = (f"EXISTS (SELECT 1 FROM {prefix}appconfig WHERE appid = 'memories' "
                "AND configkey = 'memories.vod.playback.enabled' AND configvalue = '1')")
     lines.append(
-        f"CREATE VIEW {generation}_active AS SELECT generation FROM {generation} "
+        f"CREATE VIEW {generation}_active AS SELECT generation, {int(team_folders)} AS team_folders "
+        f"FROM {generation} "
         "WHERE singleton = 1 AND " + " AND ".join([enabled, *active]) + ";"
     )
     lines.append("COMMIT;")
@@ -109,10 +115,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dialect", choices=("sqlite", "postgresql"))
     parser.add_argument("--prefix", default="oc_")
+    parser.add_argument("--team-folders", action="store_true",
+                        help="track ACL and membership changes in the installed Team Folders app")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z_][a-z0-9_]{0,21}", args.prefix):
         parser.error("expected a lowercase SQL identifier prefix")
-    print(sql(args.dialect, args.prefix))
+    print(sql(args.dialect, args.prefix, args.team_folders))
 
 
 if __name__ == "__main__":

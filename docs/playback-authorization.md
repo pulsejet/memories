@@ -51,5 +51,9 @@ Go-VOD instance. The stream manager and its grants live in that process.
 After configuring the components, turn on **Enable HLS playback grants**
 under **Memories → Transcoder** in Nextcloud’s administration settings.
 The switch is off by default. Turning it off makes the policy reader reject
-existing grants and returns segment requests to Nextcloud. Set
-`memories.vod.playback_team_folders` to `true` to include eligible Team Folders.
+existing grants and returns segment requests to Nextcloud.
+
+To include eligible Team Folders, install the Team Folders app, generate the
+schema with `--team-folders`, and set `memories.vod.playback_team_folders`
+to `true`. Without those policy triggers, Team Folder requests use the
+Nextcloud controller.

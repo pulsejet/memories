@@ -47,8 +47,6 @@ def main():
     args = parser.parse_args()
     if args.bridge_smoke and not (args.bridge and args.check_grant_api):
         parser.error("--bridge-smoke requires --bridge and --check-grant-api")
-    if (args.integration_web_image or args.check_grant_api) and not args.teamfolders_policy:
-        parser.error("grant tests require --teamfolders-policy and a database-backed policy reader")
     if args.teamfolders_policy and not args.teamfolders_app:
         parser.error("--teamfolders-policy requires --teamfolders-app")
     if args.teamfolders_app and not args.integration_web_image:
@@ -198,11 +196,14 @@ def main():
             for key,value,kind in [("memories.vod.disable","false","boolean"),("memories.vod.external","true","boolean"),("allow_local_remote_servers","true","boolean")]:
                 occ("config:system:set",key,"--value="+value,"--type="+kind)
             occ("app:enable","memories")
-            if args.teamfolders_policy:
+            if args.teamfolders_app:
                 occ("app:enable","groupfolders")
+                occ("config:system:set","memories.vod.playback_team_folders","--type=boolean","--value=true")
+            if needs_key:
                 occ("config:app:set", "memories", "memories.vod.playback.enabled", "--value=1")
                 dialect = "postgresql" if args.postgres_image else "sqlite"
-                schema = run(str(repository / "scripts/playback-policy-schema"), dialect)
+                schema_flags = ["--team-folders"] if args.teamfolders_policy else []
+                schema = run(str(repository / "scripts/playback-policy-schema"), dialect, *schema_flags)
                 if args.postgres_image:
                     run("podman","exec","-i",postgres,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","nextcloud_lab","-d","nextcloud",
                         data=schema+b"\nGRANT SELECT ON oc_memories_playback_policy_active TO playback_reader;")
@@ -227,13 +228,12 @@ def main():
                 run("podman","exec","-d","-u","www-data",nc,"php","/tmp/playback-policy-socket.php",
                     "/authority/policy.sock","/tmp/playback-policy-database.json")
                 control_opts += ["-e","GO_VOD_PLAYBACK_POLICY_SOCKET=/authority/policy.sock"]
-                occ("config:system:set","memories.vod.playback_team_folders","--type=boolean","--value=true")
             print("Creating test accounts",flush=True)
             for user in ["viewer","other"]:
                 run("podman","exec","-u","www-data","-e","OC_PASS="+password,nc,"php","occ","user:add","--password-from-env",user)
             php_config = []
             php_env = []
-            if args.teamfolders_policy:
+            if needs_key:
                 prepend = "/tmp/playback-request-start.php"
                 run("podman","cp",str(repository / "scripts/playback-request-start.php"),nc+":"+prepend)
                 php_env = ["-e","MEMORIES_PLAYBACK_POLICY_SOCKET=/authority/policy.sock"]
@@ -533,8 +533,6 @@ def main():
                 print("Expired and idle session renewed via Nextcloud; next read used Go-VOD",flush=True)
                 check_source_revision(owner_url, owner_jar, old)
             if args.teamfolders_app:
-                if not args.teamfolders_policy:
-                    occ("app:enable","groupfolders")
                 occ("group:add","playback-team")
                 for user in ("owner","viewer"):
                     occ("group:adduser","playback-team",user)
