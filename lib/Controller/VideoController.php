@@ -273,13 +273,13 @@ final class VideoController extends ApiController
 
             // Read the policy epoch before resolving access. A concurrent invalidation
             // then prevents Go-VOD from turning an obsolete decision into a grant.
-            $playbackHeaders = $this->playbackHeaders($client, $profile, $liveid);
+            $playbackHeaders = $this->playbackIssuanceHeaders($client, $profile, $liveid);
 
             // Resolve permissions once. Authorized files that are ineligible
             // for a grant still continue through the ordinary proxy.
             if ($playbackHeaders) {
-                [$file, $eligible] = $this->fs->getFileForPlaybackGrant($fileid);
-                $expires = $eligible ? $this->playbackAuthenticationExpiry() : null;
+                [$file, $canDelegate] = $this->fs->getFileForPlaybackGrant($fileid);
+                $expires = $canDelegate ? $this->playbackAuthenticationExpiry() : null;
                 if (null === $expires) {
                     $playbackHeaders = [];
                 } elseif ($expires > 0) {
@@ -352,7 +352,12 @@ final class VideoController extends ApiController
         }
     }
 
-    private function playbackHeaders(string $client, string $profile, string $liveid): array
+    /**
+     * Collect the private headers Go-VOD needs to issue a grant after the file access check.
+     *
+     * @return array<string, string> empty when the request must use ordinary playback
+     */
+    private function playbackIssuanceHeaders(string $client, string $profile, string $liveid): array
     {
         // Issue grants only for HLS media with a policy snapshot from request entry.
         $path = $this->systemConfig->get('memories.vod.playback_key_file');
