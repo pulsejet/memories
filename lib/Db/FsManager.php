@@ -231,8 +231,8 @@ final class FsManager
     }
 
     /**
-     * Resolve via the same permissions as ordinary playback, and retain the
-     * authorization source. An album can return someone else's Team Folder node.
+     * Resolve the file with the ordinary playback permissions. Keep the access
+     * source because an album can return someone else's Team Folder node.
      *
      * @return array{File, bool} file and whether its authorization can be delegated
      */
@@ -455,8 +455,8 @@ final class FsManager
     }
 
     /**
-     * Called only after getUserFile has authorized this request. Keep mounts
-     * and access paths without a qualified invalidation source on that route.
+     * Check whether committed policy changes cover the mount that supplied
+     * the already-authorized file.
      */
     private function supportsPlaybackGrant(File $file): bool
     {

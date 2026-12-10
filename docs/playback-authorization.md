@@ -1,35 +1,55 @@
-# HLS playback grants
+# HLS playback authorization
 
-Playback grants let Go-VOD serve HLS initialization fragments and media
-segments after Memories checks the viewer's access to the file. When the
-grant expires, the gateway sends the next request through Nextcloud to
-reauthorize playback.
+Nextcloud authorizes access to the source file. For eligible HLS streams,
+it can delegate that decision briefly to Go-VOD so segment requests skip
+PHP startup and file resolution. The existing Memories controller serves
+playlists and remains the fallback for segment requests.
 
-A Secure, HttpOnly cookie carries the opaque grant. Go-VOD binds it to one
-stream and file revision, stores its hash, and checks the committed policy
-revision before sending media. ACL, membership, share, authentication, and
-file changes advance the revision in the same database transaction. A
-request that starts under an earlier revision cannot issue a grant.
+## Request flow
 
-Eligible requests include local users, original local shares, and opted-in
-Team Folders backed by local database groups. Album access and mounts with
-other permission providers use the existing Nextcloud controller.
+1. **Authorize.** PHP reads the committed policy revision before Nextcloud
+   loads the session. The controller checks that the revision is still
+   current, samples Go-VOD's issuance epoch, and resolves the file with
+   its usual access checks.
+2. **Issue.** Over the private connection, Memories sends the epoch and
+   authorized file revision to Go-VOD. Go-VOD verifies the epoch, binds an
+   opaque grant to the existing stream and file revision, and stores its
+   hash. Memories returns the grant in a Secure, HttpOnly, path-scoped cookie.
+3. **Serve.** For eligible fragment requests, the gateway sends only the
+   grant cookie to Go-VOD. Go-VOD verifies the grant and current policy
+   before releasing bytes. The source file still comes from the existing
+   Go-VOD bridge or source-file endpoint.
+4. **Fall back.** If the cookie is absent, Go-VOD rejects the grant, or the
+   delegated endpoint is unavailable, the gateway sends the original
+   request and credentials to the Memories controller for authorization.
 
-## Configure a single-host deployment
+## Policy and revocation
+
+Permission, authentication, and file changes covered by the policy
+triggers advance a shared generation in the same transaction as the change.
+Go-VOD discards grants when it sees a new generation. It also checks the
+policy again after waiting for a fragment to become ready. A request that
+started under an older generation cannot mint a grant under the new one.
+
+Delegation requires an access path covered by the policy triggers. Eligible
+paths include local files, local shares, and opted-in Team Folders backed
+by local database groups. Grants expire within one minute.
+
+## Deployment
+
+Route each stream's private requests and fragment requests to the same
+Go-VOD instance. The stream manager and its grants live in that process.
 
 | Component | Configuration |
 |---|---|
-| Policy schema | Generate SQL with `scripts/playback-policy-schema postgresql --prefix oc_`, substituting the instance's table prefix. Apply it as the Nextcloud table owner. |
-| Policy reader | Run `scripts/playback-policy-socket.php SOCKET DATABASE_CONFIG_FILE`. The JSON configuration supplies `dsn`, `user`, `password`, and optionally `prefix`. Grant the role database CONNECT, schema USAGE, and SELECT on the `memories_playback_policy_active` view with the instance's prefix. |
-| PHP | Set `scripts/playback-request-start.php` as the `auto_prepend_file` and set `MEMORIES_PLAYBACK_POLICY_SOCKET` to the private Unix socket. |
-| Go-VOD | Set `GO_VOD_PLAYBACK_CONTROL_KEY_FILE` to a shared secret file readable by PHP and Go-VOD. Set `GO_VOD_PLAYBACK_POLICY_SOCKET` to the same policy socket. |
-| HTTPS gateway | Use the route in `scripts/playback-lab-nginx.conf` as a reference. Forward only the playback cookie on matching segment requests. On rejection or backend outage, pass the original request and credentials to Nextcloud. Keep `/vod` and `/playback-control/` private. |
+| Database | Generate the policy SQL with `scripts/playback-policy-schema postgresql --prefix oc_`, substituting the instance's table prefix. Apply it as the Nextcloud table owner. |
+| Policy reader | Run `scripts/playback-policy-socket.php SOCKET DATABASE_CONFIG_FILE`. The JSON configuration contains `dsn`, `user`, `password`, and optionally `prefix`. The database role needs CONNECT, schema USAGE, and SELECT on the active policy view. |
+| PHP | Set `scripts/playback-request-start.php` as `auto_prepend_file`. Set `MEMORIES_PLAYBACK_POLICY_SOCKET` and `memories.vod.playback_key_file` to the private socket and shared key paths, respectively. |
+| Go-VOD | Set `GO_VOD_PLAYBACK_POLICY_SOCKET` and `GO_VOD_PLAYBACK_CONTROL_KEY_FILE` to the same reader socket and shared key. Keep `/vod` and `/playback-control/` private. |
+| HTTPS gateway | Use [the test gateway configuration](../scripts/playback-lab-nginx.conf) as a reference for the media route and fallback. |
 
-After verifying that the policy reader and gateway are reachable, set
-`memories.vod.playback_key_file` to the PHP-side path of the shared key.
-Set `memories.vod.playback_team_folders` to `true` to enable grants on
-eligible Team Folders.
-
-Stopping the policy reader makes Go-VOD reject grants and sends requests
-back through Nextcloud. Remove the two app settings before removing the
-proxy route or database policy objects.
+After configuring the components, turn on **Enable HLS playback grants**
+under **Memories → Transcoder** in Nextcloud’s administration settings.
+The switch is off by default. Turning it off makes the policy reader reject
+existing grants and returns segment requests to Nextcloud. Set
+`memories.vod.playback_team_folders` to `true` to include eligible Team Folders.

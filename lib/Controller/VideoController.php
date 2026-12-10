@@ -275,6 +275,8 @@ final class VideoController extends ApiController
             // then prevents Go-VOD from turning an obsolete decision into a grant.
             $playbackHeaders = $this->playbackHeaders($client, $profile, $liveid);
 
+            // Resolve permissions once. Authorized files that are ineligible
+            // for a grant still continue through the ordinary proxy.
             if ($playbackHeaders) {
                 [$file, $eligible] = $this->fs->getFileForPlaybackGrant($fileid);
                 $expires = $eligible ? $this->playbackAuthenticationExpiry() : null;
@@ -286,6 +288,7 @@ final class VideoController extends ApiController
             } else {
                 $file = $this->fs->getUserFile($fileid);
             }
+            // Bind the manager and any new grant to the authorized file revision.
             $etag = $file->getEtag();
 
             return $this->util->guardExDirect(function (Http\IOutput $out) use ($client, $fileid, $profile, $etag, $liveid, $playbackHeaders): void {
@@ -325,6 +328,10 @@ final class VideoController extends ApiController
         });
     }
 
+    /**
+     * Return the authentication deadline, zero to use the default grant lifetime,
+     * or null when the session cannot be delegated.
+     */
     private function playbackAuthenticationExpiry(): ?int
     {
         // The file resolver and grant eligibility already checked public shares.
@@ -347,6 +354,7 @@ final class VideoController extends ApiController
 
     private function playbackHeaders(string $client, string $profile, string $liveid): array
     {
+        // Issue grants only for HLS media with a policy snapshot from request entry.
         $path = $this->systemConfig->get('memories.vod.playback_key_file');
         if ('' === $path || '' !== $liveid || 'index.m3u8' === $profile
             || !\defined('MEMORIES_PLAYBACK_REQUEST_POLICY')
@@ -354,8 +362,10 @@ final class VideoController extends ApiController
             return [];
         }
 
-        // Authentication may have started before the permission change even
-        // when this handler was entered later. Check again after sampling Go-VOD's epoch.
+        if (!$this->systemConfig->get(SystemConfig::PLAYBACK_GRANTS)) {
+            return [];
+        }
+
         $key = trim((string) @file_get_contents($path));
         if (\strlen($key) < 32) {
             return [];
@@ -424,6 +434,7 @@ final class VideoController extends ApiController
                 'headers' => [
                     'X-Go-Vod-Version' => BinExt::GOVOD_VER,
                 ] + $playbackHeaders,
+                // Keep the private issuer credential on this connection.
                 ...($playbackHeaders ? ['allow_redirects' => false] : []),
                 'stream' => true,
                 'http_errors' => false,
@@ -444,6 +455,8 @@ final class VideoController extends ApiController
         }
 
         if (200 === $returnCode) {
+            // Scope the cookie to the stream and file directory shared by
+            // the rendition playlist, initialization fragment, and segments.
             if ($playbackHeaders && preg_match('/^[A-Za-z0-9_-]{43}$/D', $grant = $response->getHeader('X-Memories-Playback-Grant'))) {
                 $path = parse_url($this->request->getRequestUri(), PHP_URL_PATH);
                 if (\is_string($path) && preg_match('#^(/[a-zA-Z0-9_./-]*/transcode/'.preg_quote($client, '#').'/'.$fileid.'/)[a-zA-Z0-9_.-]+$#D', $path, $match)) {

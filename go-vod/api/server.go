@@ -118,6 +118,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, req VodRequest) {
 
 	var closeBridgeFile func()
 	fileURL := s.cfg.FileURL(req.FileID)
+	// Source access stays with the existing transport. The playback grant
+	// applies only to the manager's generated media.
 	switch {
 	case req.Query.Liveid != "":
 		fileURL = s.cfg.LiveURL(req.FileID, req.Query.Liveid)

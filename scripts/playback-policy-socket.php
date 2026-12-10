@@ -6,7 +6,7 @@ declare(strict_types=1);
  * @license AGPL-3.0-or-later
  *
  * Serve only the committed playback policy generation on a private Unix socket
- * using an account with SELECT access to the generation table.
+ * using an account with SELECT access to the active policy view.
  */
 
 if (PHP_SAPI !== 'cli' || 3 !== $argc) {
@@ -29,6 +29,7 @@ register_shutdown_function(static function () use ($socket): void {
     unlink($socket);
 });
 
+// Restarting the reader invalidates old grants even with the same generation.
 $instance = bin2hex(random_bytes(16));
 $pdo = null;
 while (true) {
@@ -46,6 +47,7 @@ while (true) {
                 $pdo->exec('PRAGMA busy_timeout = 150');
             }
         }
+        // An empty view means grants are disabled or a policy trigger is missing.
         $statement = $pdo->query("SELECT generation FROM {$prefix}memories_playback_policy_active");
         $generation = $statement->fetchColumn();
         $statement->closeCursor();
@@ -53,6 +55,7 @@ while (true) {
             fwrite($peer, $instance.':'.$generation."\n");
         }
     } catch (PDOException) {
+        // Close without a revision so callers fall back. Reconnect on demand.
         $pdo = null;
     } finally {
         fclose($peer);

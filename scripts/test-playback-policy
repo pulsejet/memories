@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Verify that committed settings and policy changes govern grant admission."""
+
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+
+SCHEMA = """
+CREATE TABLE oc_group_folders (id integer);
+CREATE TABLE oc_group_folders_acl (id integer);
+CREATE TABLE oc_group_folders_groups (id integer);
+CREATE TABLE oc_group_user (id integer);
+CREATE TABLE oc_share (id integer);
+CREATE TABLE oc_users (id integer);
+CREATE TABLE oc_authtoken (
+    uid text, token text, type integer, scope text, expires integer,
+    password_invalid integer
+);
+CREATE TABLE oc_filecache (
+    etag text, storage integer, path_hash text, parent integer, permissions integer
+);
+CREATE TABLE oc_preferences (appid text, configkey text);
+CREATE TABLE oc_appconfig (
+    appid text, configkey text, configvalue text,
+    PRIMARY KEY (appid, configkey)
+);
+"""
+
+READ_POLICY = "SELECT COALESCE(MAX(generation), -1) FROM oc_memories_playback_policy_active"
+CHECKS = (
+    ("", -1),
+    ("INSERT INTO oc_appconfig VALUES ('memories', 'memories.vod.playback.enabled', '1');", 1),
+    ("INSERT INTO oc_share VALUES (1);", 2),
+    # A failed settings transaction leaves the existing policy intact.
+    ("BEGIN; UPDATE oc_appconfig SET configvalue = '0'; ROLLBACK;", 2),
+    ("UPDATE oc_appconfig SET configvalue = '0';", -1),
+    ("UPDATE oc_appconfig SET configvalue = '1';", 4),
+    ("DELETE FROM oc_appconfig;", -1),
+    ("INSERT INTO oc_appconfig VALUES ('memories', 'memories.vod.playback.enabled', '1');", 6),
+)
+
+
+def main():
+    dialect = sys.argv[1]
+    generator = Path(__file__).with_name("playback-policy-schema")
+    schema = subprocess.check_output([sys.executable, str(generator), dialect], text=True)
+    trigger = "oc_memories_policy_share"
+    if dialect == "sqlite":
+        database = sqlite3.connect(":memory:")
+        database.executescript(SCHEMA + schema)
+        checks = (*CHECKS, (f"DROP TRIGGER {trigger}_insert;", -1))
+        actual = []
+        for sql, _ in checks:
+            database.executescript(sql)
+            actual.append(database.execute(READ_POLICY).fetchone()[0])
+    else:
+        checks = (*CHECKS, (f"ALTER TABLE oc_share DISABLE TRIGGER {trigger};", -1))
+        statements = "".join(f"{sql}\n{READ_POLICY};\n" for sql, _ in checks)
+        output = subprocess.check_output(
+            ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"],
+            input=SCHEMA + schema + "\n" + statements, text=True,
+        )
+        actual = [int(line) for line in output.splitlines()]
+    expected = [generation for _, generation in checks]
+    if actual != expected:
+        raise SystemExit(f"{dialect}: expected revisions {expected}, got {actual}")
+    print(f"{dialect}: playback policy checks passed")
+
+
+if __name__ == "__main__":
+    main()

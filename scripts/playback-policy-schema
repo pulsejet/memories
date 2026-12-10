@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the Team Folders policy generation schema for a disposable Nextcloud database."""
+"""Render the database schema for committed HLS playback policy."""
 
 import argparse
 import re
@@ -93,10 +93,13 @@ def sql(dialect, prefix):
             else:
                 active.append("EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger' "
                               f"AND name = '{event}' AND tbl_name = '{table}')")
-    # Expose a row only while every configured trigger is present and active.
+    # Read the admin setting and trigger health alongside the generation.
+    # Turning grants off blocks cookies that were already issued.
+    enabled = (f"EXISTS (SELECT 1 FROM {prefix}appconfig WHERE appid = 'memories' "
+               "AND configkey = 'memories.vod.playback.enabled' AND configvalue = '1')")
     lines.append(
         f"CREATE VIEW {generation}_active AS SELECT generation FROM {generation} "
-        "WHERE singleton = 1 AND " + " AND ".join(active) + ";"
+        "WHERE singleton = 1 AND " + " AND ".join([enabled, *active]) + ";"
     )
     lines.append("COMMIT;")
     return "\n".join(lines)

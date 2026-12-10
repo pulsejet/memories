@@ -28,6 +28,8 @@ func (r *Registry) PlaybackState() (epoch string, databaseRevision string) {
 		return "", ""
 	}
 	defer r.mu.Unlock()
+	// PHP compares the database revision before it uses the paired epoch
+	// to request a grant after authorization.
 	return r.playbackEpoch, r.observedPlaybackRevision
 }
 
@@ -40,10 +42,12 @@ func (r *Registry) IssuePlaybackGrant(epoch string, m *Manager, fileID int64, et
 	}
 	defer r.mu.Unlock()
 	now := time.Now()
+	// The policy or manager may have changed since Nextcloud checked access.
 	if epoch == "" || epoch != r.playbackEpoch || m == nil || r.members[m.id] != m ||
 		fileID <= 0 || fileID != m.fileid || etag == "" || etag != m.etag || !expires.After(now) {
 		return "", false
 	}
+	// Recover slots for expired grants before enforcing the per-stream limit.
 	for key, end := range m.playbackGrants {
 		if !end.After(now) {
 			delete(m.playbackGrants, key)
@@ -67,6 +71,7 @@ func (r *Registry) PlaybackManager(stream string, fileID int64, token string) (*
 		return nil, false
 	}
 	key := sha256.Sum256([]byte(token))
+	// Reject unknown or expired credentials without contacting the policy reader.
 	r.mu.Lock()
 	m := r.members[stream]
 	valid := m != nil && m.fileid == fileID && m.playbackGrants[key].After(time.Now())
@@ -129,6 +134,8 @@ func (r *Registry) lockPlaybackPolicy() bool {
 	revision, err := committedPlaybackPolicy(r.cfg.PlaybackPolicySocket)
 	r.mu.Lock()
 	if err != nil {
+		// Discard grants and pending issuance epochs so recovering the
+		// connection cannot bring either back into use.
 		r.clearPlaybackGrants()
 		r.observedPlaybackRevision = ""
 		r.mu.Unlock()

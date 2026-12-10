@@ -27,6 +27,8 @@ func (s *Server) playbackBarrier(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
+	// POST retires all grants. GET supplies the snapshot that PHP uses to
+	// bind its access decision to eventual grant issuance.
 	if r.Method == http.MethodPost {
 		s.reg.InvalidatePlaybackGrants()
 		w.WriteHeader(http.StatusNoContent)
@@ -78,6 +80,8 @@ func (s *Server) handlePlayback(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	// Serve from the manager authorized above. A replacement manager may
+	// represent a different revision of the file.
 	guarded := &playbackResponse{
 		ResponseWriter: w,
 		allowed: func() bool {
@@ -122,6 +126,7 @@ func (w *playbackResponse) Write(data []byte) (int, error) {
 }
 
 func serveSegment(w http.ResponseWriter, m *core.Manager, leaf string) {
+	// The Nextcloud proxy and delegated route use the same fragment handlers.
 	if strings.HasSuffix(leaf, "-init.m4s") {
 		quality, ok := ffmpeg.ParseInitName(leaf)
 		if !ok {

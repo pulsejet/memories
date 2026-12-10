@@ -200,6 +200,7 @@ def main():
             occ("app:enable","memories")
             if args.teamfolders_policy:
                 occ("app:enable","groupfolders")
+                occ("config:app:set", "memories", "memories.vod.playback.enabled", "--value=1")
                 dialect = "postgresql" if args.postgres_image else "sqlite"
                 schema = run(str(repository / "scripts/playback-policy-schema"), dialect)
                 if args.postgres_image:
@@ -322,6 +323,34 @@ def main():
                 if body!=payload: raise RuntimeError("warm segment changed")
             print(f"Median warm segment TTFB {statistics.median(ttfb):.1f} ms (5 requests)", flush=True)
             if args.integration_web_image:
+                admin_jar = "/tmp/lab-admin-cookies"
+                browser_login("owner", admin_jar)
+                status, csrf = request("/index.php/csrftoken", jar=admin_jar)
+                require(status, {200}, "Admin CSRF token")
+                config = "/index.php/apps/memories/api/system-config"
+                toggle = "memories.vod.playback.enabled"
+
+                def set_playback_grants(enabled):
+                    headers = ("requesttoken: " + json.loads(csrf)["token"],)
+                    body = json.dumps({"value": enabled}).encode()
+                    status, _ = request(f"{config}/{toggle}", method="PUT", body=body,
+                                        mime="application/json", jar=admin_jar, headers=headers)
+                    require(status, {200}, "Save playback admin setting")
+                    status, saved = request(config, jar=admin_jar)
+                    require(status, {200}, "Read playback admin setting")
+                    if json.loads(saved)[toggle] is not enabled:
+                        raise RuntimeError("the playback toggle did not persist")
+
+                # Keep the same cookie and segment URL across the setting change.
+                require(warm_segment(url, viewer_jar)[0], {200}, "Active grant before disabling")
+                set_playback_grants(False)
+                status, body = request(url, jar=viewer_jar, expected_route="php")
+                require(status, {200}, "Fallback after disabling playback grants")
+                if body != payload:
+                    raise RuntimeError("the fallback returned a different segment")
+                set_playback_grants(True)
+                require(warm_segment(url, viewer_jar)[0], {200}, "Playback grants re-enabled")
+
                 # The edge must not route control endpoints or the Go-VOD internal API.
                 for endpoint in ("/playback-control/epoch","/playback-control/invalidate","/vod"):
                     require(request(endpoint)[0],{401,403,404,405},"Private control route")
