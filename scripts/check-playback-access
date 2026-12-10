@@ -35,7 +35,7 @@ def main():
     parser.add_argument("--nc-image", required=True, help="Nextcloud FPM image with SQLite")
     parser.add_argument("--vod-image", required=True, help="Go-VOD image containing FFmpeg")
     parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--vod-binary", type=Path, help="candidate ARM64 binary (default: app release binary)")
+    parser.add_argument("--vod-binary", type=Path, help="candidate binary for the test container (default: matching app release binary)")
     parser.add_argument("--check-grant-api", action="store_true", help="qualify candidate issuer and segment service directly on the isolated network")
     parser.add_argument("--integration-web-image", help="exercise the candidate controller and nginx routing with this nginx image")
     parser.add_argument("--teamfolders-app", type=Path, help="installed Team Folders code to qualify ACL fallback")
@@ -240,11 +240,15 @@ def main():
             run("podman","exec","-d","-u","www-data","-e","PHP_CLI_SERVER_WORKERS=3",*php_env,nc,"sh","-c",
                 'umask 077; exec php "$@" >/tmp/playback-php.log 2>&1',"sh",
                 *php_config,"-S","127.0.0.1:8100","-t","/var/www/html")
-            binary="/var/www/html/custom_apps/memories/bin-ext/go-vod-aarch64"
             if args.vod_binary:
                 import shutil
                 shutil.copyfile(args.vod_binary, work/"go-vod")
             else:
+                machine = run("podman", "exec", nc, "uname", "-m").decode().strip()
+                arch = {"x86_64": "amd64", "aarch64": "aarch64"}.get(machine)
+                if arch is None:
+                    raise RuntimeError(f"No bundled Go-VOD binary for {machine}; supply --vod-binary")
+                binary = f"/var/www/html/custom_apps/memories/bin-ext/go-vod-{arch}"
                 run("podman","cp",nc+":"+binary,str(work/"go-vod"))
             (work/"go-vod").chmod(0o755)
             run("podman","run","-d","--name",vod,*control_opts,"--network","container:"+nc,"--memory","512m",
