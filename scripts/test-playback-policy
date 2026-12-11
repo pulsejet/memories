@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Verify that committed settings and policy changes govern grant admission."""
+
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+
+TEAM_FOLDER_SCHEMA = """
+CREATE TABLE oc_group_folders (id integer);
+CREATE TABLE oc_group_folders_acl (id integer);
+CREATE TABLE oc_group_folders_groups (id integer);
+"""
+
+SCHEMA = """
+CREATE TABLE oc_group_user (id integer);
+CREATE TABLE oc_share (id integer);
+CREATE TABLE oc_users (id integer);
+CREATE TABLE oc_authtoken (
+    uid text, token text, type integer, scope text, expires integer,
+    password_invalid integer
+);
+CREATE TABLE oc_filecache (
+    etag text, storage integer, path_hash text, parent integer, permissions integer
+);
+CREATE TABLE oc_preferences (appid text, configkey text);
+CREATE TABLE oc_appconfig (
+    appid text, configkey text, configvalue text,
+    PRIMARY KEY (appid, configkey)
+);
+"""
+
+READ_POLICY = "SELECT COALESCE(MAX(generation), -1) FROM oc_memories_playback_policy_active"
+CHECKS = (
+    ("", -1),
+    ("INSERT INTO oc_appconfig VALUES ('memories', 'memories.vod.playback.enabled', '1');", 1),
+    ("INSERT INTO oc_share VALUES (1);", 2),
+    # A failed settings transaction leaves the existing policy intact.
+    ("BEGIN; UPDATE oc_appconfig SET configvalue = '0'; ROLLBACK;", 2),
+    ("UPDATE oc_appconfig SET configvalue = '0';", -1),
+    ("UPDATE oc_appconfig SET configvalue = '1';", 4),
+    ("DELETE FROM oc_appconfig;", -1),
+    ("INSERT INTO oc_appconfig VALUES ('memories', 'memories.vod.playback.enabled', '1');", 6),
+)
+
+
+def check_policy(dialect, team_folders):
+    generator = Path(__file__).with_name("playback-policy-schema")
+    flags = ["--team-folders"] if team_folders else []
+    schema = SCHEMA + (TEAM_FOLDER_SCHEMA if team_folders else "") + subprocess.check_output(
+        [sys.executable, str(generator), dialect, *flags], text=True,
+    )
+    checks = [(sql, READ_POLICY, expected) for sql, expected in CHECKS]
+    if team_folders:
+        checks.append(("INSERT INTO oc_group_folders_acl VALUES (1);", READ_POLICY, 7))
+        table = "group_folders_acl"
+    else:
+        # Installing the optional app later must leave core grants working
+        # and cannot silently enable grants for the newly installed folders.
+        checks.append((TEAM_FOLDER_SCHEMA, READ_POLICY, 6))
+        table = "share"
+    checks.append(("", "SELECT team_folders FROM oc_memories_playback_policy_active", int(team_folders)))
+    trigger = f"oc_memories_policy_{table}"
+    disable = (
+        f"DROP TRIGGER {trigger}_insert;" if dialect == "sqlite"
+        else f"ALTER TABLE oc_{table} DISABLE TRIGGER {trigger};"
+    )
+    checks.append((disable, READ_POLICY, -1))
+
+    if dialect == "sqlite":
+        with sqlite3.connect(":memory:") as database:
+            database.executescript(schema)
+            actual = []
+            for sql, query, _ in checks:
+                database.executescript(sql)
+                actual.append(database.execute(query).fetchone()[0])
+    else:
+        namespace = "playback_policy_fixture"
+        setup = f"CREATE SCHEMA {namespace}; SET search_path TO {namespace};\n"
+        statements = "".join(f"{sql}\n{query};\n" for sql, query, _ in checks)
+        cleanup = f"SET client_min_messages TO warning; DROP SCHEMA {namespace} CASCADE;\n"
+        output = subprocess.check_output(
+            ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1"],
+            input=setup + schema + "\n" + statements + cleanup, text=True,
+        )
+        actual = [int(line) for line in output.splitlines()]
+    expected = [value for _, _, value in checks]
+    mode = "Team Folders" if team_folders else "core only"
+    if actual != expected:
+        raise SystemExit(f"{dialect} ({mode}): expected {expected}, got {actual}")
+    print(f"{dialect} ({mode}): playback policy checks passed")
+
+
+if __name__ == "__main__":
+    for team_folders in (False, True):
+        check_policy(sys.argv[1], team_folders)

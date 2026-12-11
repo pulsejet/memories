@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""Exercise the real Memories segment endpoint with disposable identities and media."""
+import argparse
+from datetime import date, timedelta
+import hashlib
+import json
+import html
+import re
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import statistics
+import time
+from urllib.parse import urlencode, urljoin, urlsplit
+from xml.etree import ElementTree
+
+def run(*args, data=None, **kwargs):
+    result = subprocess.run(args, input=data, stdout=subprocess.PIPE, **kwargs)
+    if result.returncode:
+        # Commands may contain disposable credentials. Report the diagnostic, not argv.
+        raise RuntimeError(f"{args[0]} exited {result.returncode}: {result.stdout[-1000:].decode(errors='replace')}")
+    return result.stdout
+
+class UnexpectedRoute(RuntimeError):
+    def __init__(self, expected, observed, status):
+        super().__init__(f"unexpected media route: expected {expected}, got {observed} (HTTP {status})")
+        self.observed = observed
+        self.status = status
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", type=Path, required=True, help="installed Memories app code directory")
+    parser.add_argument("--nc-image", required=True, help="Nextcloud FPM image with SQLite")
+    parser.add_argument("--vod-image", required=True, help="Go-VOD image containing FFmpeg")
+    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--vod-binary", type=Path, help="candidate binary for the test container (default: matching app release binary)")
+    parser.add_argument("--check-grant-api", action="store_true", help="qualify candidate issuer and segment service directly on the isolated network")
+    parser.add_argument("--integration-web-image", help="exercise the candidate controller and nginx routing with this nginx image")
+    parser.add_argument("--teamfolders-app", type=Path, help="installed Team Folders code to qualify ACL fallback")
+    parser.add_argument("--teamfolders-policy", action="store_true", help="exercise the committed policy reader and Team Folder fast path")
+    parser.add_argument("--postgres-image", help="use isolated PostgreSQL instead of SQLite")
+    parser.add_argument("--bridge", action="store_true", help="use the Go-VOD source-file bridge")
+    parser.add_argument("--bridge-smoke", action="store_true",
+                        help="verify bridge source reads, grant revocation and source mutation")
+    args = parser.parse_args()
+    if args.bridge_smoke and not (args.bridge and args.check_grant_api):
+        parser.error("--bridge-smoke requires --bridge and --check-grant-api")
+    if args.teamfolders_policy and not args.teamfolders_app:
+        parser.error("--teamfolders-policy requires --teamfolders-app")
+    if args.teamfolders_app and not args.integration_web_image:
+        parser.error("--teamfolders-app requires --integration-web-image")
+    if args.check_grant_api and not args.vod_binary:
+        parser.error("--check-grant-api requires --vod-binary")
+    if args.integration_web_image and not args.vod_binary:
+        parser.error("--integration-web-image requires --vod-binary")
+    origin="http://localhost:8101" if args.integration_web_image else "http://localhost:8100"
+    needs_key=bool(args.check_grant_api or args.integration_web_image)
+    repository=Path(__file__).resolve().parent.parent
+    ttfb = []
+    nc = "playback-lab-" + secrets.token_hex(5)
+    frontend=nc+"-web"
+    vod = nc + "-vod"
+    postgres = nc + "-pg"
+    password = secrets.token_urlsafe(24)
+    def occ(*cmd):
+        return run("podman", "exec", "-u", "www-data", nc, "php", "occ", *cmd)
+    def request(path, user=None, method="GET", body=None, mime=None, jar=None, measure=False, expected_route=None, headers=()):
+        opts = ["curl", "--silent", "--show-error", "--max-time", "45", "-X", method,
+                "-w", "\n%{time_starttransfer} %{http_code}", "-H", "OCS-APIRequest: true"]
+        for header in headers:
+            opts += ["-H", header]
+        if (measure or expected_route) and args.integration_web_image:
+            opts += ["-D","/tmp/playback-route.headers"]
+        if jar:
+            opts += ["-H", "Origin: "+origin]
+            opts += ["-b", jar, "-c", jar]
+        if user is not None:
+            opts += ["-u", user + ":" + password]
+        if body is not None:
+            opts += ["--data-binary", "@-"]
+        if mime:
+            opts += ["-H", "Content-Type: " + mime]
+        if method == "PROPFIND":
+            opts += ["-H", "Depth: 0"]
+        result = run("podman","exec","-i",nc,*opts,origin+path,data=body)
+        payload, metrics = result.rsplit(b"\n", 1)
+        seconds, status = metrics.split()
+        if args.integration_web_image and (measure or expected_route):
+            route = expected_route or "go-vod"
+            headers=run("podman","exec",nc,"cat","/tmp/playback-route.headers").lower()
+            found = re.search(rb"(?m)^x-lab-media-path: (go-vod|php)\r?$", headers)
+            observed = found[1].decode() if found else "unmarked"
+            if observed != route:
+                raise UnexpectedRoute(route, observed, int(status))
+        if measure:
+            ttfb.append(float(seconds) * 1000)
+        return int(status), payload
+    def warm_segment(url, jar):
+        # A request during a generation change may safely fall back. Require
+        # the warm path before each test that uses it as a precondition.
+        for attempt in range(5):
+            try:
+                return request(url, jar=jar, expected_route="go-vod")
+            except UnexpectedRoute as error:
+                if error.observed != "php" or error.status != 200 or attempt == 4:
+                    raise
+                time.sleep(1)
+
+    def mutate_source(path, method, body=None, mime=None):
+        # An open bridge worker holds a normal Nextcloud file read lock.
+        # Retry only that response, then verify authorization on the first
+        # segment request after the write or deletion actually commits.
+        deadline = time.monotonic() + 20
+        while True:
+            status, _ = request(path, "owner", method, body, mime)
+            if status != 423 or not args.bridge or time.monotonic() >= deadline:
+                return status
+            time.sleep(1)
+
+    def require(status, expected, action):
+        if status not in expected:
+            raise RuntimeError(f"{action}: HTTP {status}, expected {expected}")
+    def browser_login(user, jar):
+        status, page = request("/index.php/login", jar=jar)
+        require(status, {200}, "Login form")
+        csrf = re.search(rb'data-requesttoken="([^"]+)"', page)
+        if not csrf:
+            raise RuntimeError("login form has no CSRF token")
+        form = urlencode({"user":user,"password":password,"requesttoken":html.unescape(csrf[1].decode())}).encode()
+        status, _ = request("/index.php/login", method="POST", body=form,
+                            mime="application/x-www-form-urlencoded", jar=jar)
+        require(status, {302,303}, "Web login")
+
+    def ocs(path, user, method, fields=None):
+        body=urlencode(fields).encode() if fields else None
+        status,payload=request("/ocs/v2.php/"+path+"?format=json",user,method,body,
+                               "application/x-www-form-urlencoded" if fields else None)
+        require(status,{200,201},"OCS "+method)
+        obj=json.loads(payload)["ocs"]
+        if obj["meta"]["status"]!="ok": raise RuntimeError(obj["meta"]["statuscode"])
+        return obj["data"]
+    args.scratch.mkdir(mode=0o700,parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=args.scratch) as tmp:
+        work=Path(tmp)
+        try:
+            control_opts=[]
+            if needs_key:
+                control_key=secrets.token_urlsafe(32)
+                authority=work/"authority"
+                authority.mkdir(mode=0o700)
+                keyfile=authority/"control-key"
+                keyfile.write_text(control_key)
+                keyfile.chmod(0o600)
+                control_opts=["-v",str(authority)+":/authority:ro,z","-e","GO_VOD_PLAYBACK_CONTROL_KEY_FILE=/authority/control-key"]
+            app_opts=[]
+            if args.integration_web_image:
+                app_opts=["--userns=keep-id:uid=33,gid=33","--user","0:0","-v",str(authority)+":/authority:rw,z"]
+            run("podman","run","-d","--name",nc,*app_opts,"--network","none","--memory","768m",
+                "--entrypoint","sleep",args.nc_image,"infinity")
+            run("podman","exec",nc,"sh","-ec","cp -a /usr/src/nextcloud/. /var/www/html/; mkdir -p config data custom_apps; chown -R www-data:www-data config data custom_apps")
+            # Keep repository history, private local files, and build caches out of the fixture.
+            target="/var/www/html/custom_apps/memories"
+            run("podman","exec",nc,"mkdir","-p",target)
+            for item in ["appinfo","lib","templates","l10n","img","js","bin-ext","exiftest.jpg","composer.json"]:
+                # Use the full candidate PHP application, with built assets
+                # from the installed distribution for the login page.
+                source=(repository if args.integration_web_image and item in ("appinfo","lib") else args.app.resolve())/item
+                if source.exists():
+                    run("podman","cp",str(source),nc+":"+target+"/"+item)
+
+            if args.teamfolders_app:
+                run("podman","cp",str(args.teamfolders_app.resolve()),nc+":/var/www/html/custom_apps/groupfolders")
+            print("Installing isolated Nextcloud",flush=True)
+            database_options = ["--database=sqlite"]
+            if args.postgres_image:
+                run("podman","run","-d","--name",postgres,"--network","container:"+nc,"--memory","512m",
+                    "-e","POSTGRES_HOST_AUTH_METHOD=trust","-e","POSTGRES_DB=nextcloud",args.postgres_image,
+                    "-c","listen_addresses=127.0.0.1")
+                for attempt in range(30):
+                    pg_ready = subprocess.run(["podman","exec",postgres,"pg_isready","-h","127.0.0.1","-U","postgres","-d","nextcloud"],
+                                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    if pg_ready.returncode == 0:
+                        break
+                    time.sleep(1)
+                else:
+                    raise RuntimeError("isolated PostgreSQL did not start")
+                run("podman","exec","-i",postgres,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","postgres","-d","nextcloud",
+                    data=b"CREATE ROLE nextcloud_lab LOGIN; ALTER DATABASE nextcloud OWNER TO nextcloud_lab; "
+                         b"CREATE ROLE playback_reader LOGIN;")
+                database_options = ["--database=pgsql","--database-host=127.0.0.1",
+                                    "--database-name=nextcloud","--database-user=nextcloud_lab",
+                                    "--database-pass="+password]
+            occ("maintenance:install",*database_options,"--admin-user=owner","--admin-pass="+password)
+            for key,value,kind in [("memories.vod.disable","false","boolean"),("memories.vod.external","true","boolean"),("allow_local_remote_servers","true","boolean")]:
+                occ("config:system:set",key,"--value="+value,"--type="+kind)
+            occ("app:enable","memories")
+            if args.teamfolders_app:
+                occ("app:enable","groupfolders")
+                occ("config:system:set","memories.vod.playback_team_folders","--type=boolean","--value=true")
+            if needs_key:
+                occ("config:app:set", "memories", "memories.vod.playback.enabled", "--value=1")
+                dialect = "postgresql" if args.postgres_image else "sqlite"
+                schema_flags = ["--team-folders"] if args.teamfolders_policy else []
+                schema = run(str(repository / "scripts/playback-policy-schema"), dialect, *schema_flags)
+                if args.postgres_image:
+                    run("podman","exec","-i",postgres,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","nextcloud_lab","-d","nextcloud",
+                        data=schema+b"\nGRANT SELECT ON oc_memories_playback_policy_active TO playback_reader;")
+                    # Nextcloud removes the default PUBLIC database permissions during setup.
+                    run("podman","exec","-i",postgres,"psql","-Xq","-v","ON_ERROR_STOP=1","-U","postgres","-d","nextcloud",
+                        data=b"GRANT CONNECT ON DATABASE nextcloud TO playback_reader; GRANT USAGE ON SCHEMA public TO playback_reader;")
+                    policy_read = run("podman","exec",postgres,"psql","-XAtq","-v","ON_ERROR_STOP=1","-h","127.0.0.1",
+                                      "-U","playback_reader","-d","nextcloud","-c","SELECT generation FROM oc_memories_playback_policy_active")
+                    if not policy_read.strip().isdigit():
+                        raise RuntimeError("database did not expose a valid revision to the read-only role")
+                    db_config = {"dsn":"pgsql:host=127.0.0.1;dbname=nextcloud;connect_timeout=1","user":"playback_reader"}
+                else:
+                    db_config = {"dsn":"sqlite:/var/www/html/data/owncloud.db"}
+                    run("podman","exec","-i","-u","www-data",nc,"php","-r",
+                        '$db = new PDO("sqlite:/var/www/html/data/owncloud.db"); $db->exec(stream_get_contents(STDIN));',data=schema)
+                policy_config = work / "policy-database.json"
+                policy_config.write_text(json.dumps(db_config))
+                policy_config.chmod(0o600)
+                run("podman","cp",str(policy_config),nc+":/tmp/playback-policy-database.json")
+                run("podman","exec",nc,"chown","33:33","/tmp/playback-policy-database.json")
+                run("podman","cp",str(repository / "scripts/playback-policy-socket.php"),nc+":/tmp/playback-policy-socket.php")
+                run("podman","exec","-d","-u","www-data",nc,"php","/tmp/playback-policy-socket.php",
+                    "/authority/policy.sock","/tmp/playback-policy-database.json")
+                control_opts += ["-e","GO_VOD_PLAYBACK_POLICY_SOCKET=/authority/policy.sock"]
+            print("Creating test accounts",flush=True)
+            for user in ["viewer","other"]:
+                run("podman","exec","-u","www-data","-e","OC_PASS="+password,nc,"php","occ","user:add","--password-from-env",user)
+            php_config = []
+            php_env = []
+            if needs_key:
+                prepend = "/tmp/playback-request-start.php"
+                run("podman","cp",str(repository / "scripts/playback-request-start.php"),nc+":"+prepend)
+                php_env = ["-e","MEMORIES_PLAYBACK_POLICY_SOCKET=/authority/policy.sock"]
+                php_config = ["-d","auto_prepend_file="+prepend]
+            run("podman","exec","-d","-u","www-data","-e","PHP_CLI_SERVER_WORKERS=3",*php_env,nc,"sh","-c",
+                'umask 077; exec php "$@" >/tmp/playback-php.log 2>&1',"sh",
+                *php_config,"-S","127.0.0.1:8100","-t","/var/www/html")
+            if args.vod_binary:
+                import shutil
+                shutil.copyfile(args.vod_binary, work/"go-vod")
+            else:
+                machine = run("podman", "exec", nc, "uname", "-m").decode().strip()
+                arch = {"x86_64": "amd64", "aarch64": "aarch64"}.get(machine)
+                if arch is None:
+                    raise RuntimeError(f"No bundled Go-VOD binary for {machine}; supply --vod-binary")
+                binary = f"/var/www/html/custom_apps/memories/bin-ext/go-vod-{arch}"
+                run("podman","cp",nc+":"+binary,str(work/"go-vod"))
+            (work/"go-vod").chmod(0o755)
+            run("podman","run","-d","--name",vod,*control_opts,"--network","container:"+nc,"--memory","512m",
+                "-v",str(work/"go-vod")+":/lab-vod:ro,Z","-e","NEXTCLOUD_HOST=http://localhost:8100",
+                "-e","GO_VOD_BRIDGE_ENABLED="+("true" if args.bridge else "false"),
+                # Short-lived workers exercise the real read lock without
+                # spending the entire playback grant waiting for it to clear.
+                "-e","GO_VOD_BRIDGE_MAX_WORKERS=2","-e","GO_VOD_BRIDGE_WORKER_TTL=10","-e","CACHE_DIR=/var/cache/lab","--entrypoint","/lab-vod",args.vod_image)
+            if args.integration_web_image:
+                occ("config:system:set","memories.vod.playback_key_file","--value=/authority/control-key")
+                conf=repository/"scripts/playback-lab-nginx.conf"
+                run("podman","run","-d","--name",frontend,"--network","container:"+nc,
+                    "--security-opt","label=disable","-v",str(conf)+":/etc/nginx/nginx.conf:ro",
+                    "--entrypoint","nginx",args.integration_web_image,"-g","daemon off;")
+            print("Testing playback over loopback",flush=True)
+            clip=run("podman","exec",vod,"ffmpeg","-nostdin","-v","error","-f","lavfi","-i","testsrc2=s=160x96:r=10","-t","10","-threads","1","-c:v","libx264","-g","10","-movflags","frag_keyframe+empty_moov","-f","mp4","pipe:1")
+            dav="/remote.php/dav/files/owner/clip.mp4"
+            require(request(dav,"owner","PUT",clip,"video/mp4")[0],{201},"upload")
+            query=b'<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:fileid/></d:prop></d:propfind>'
+            status,xml=request(dav,"owner","PROPFIND",query,"application/xml")
+            require(status,{207},"get file ID")
+            fid=ElementTree.fromstring(xml).findtext(".//{http://owncloud.org/ns}fileid")
+            if not fid or not fid.isdigit(): raise RuntimeError("missing file ID")
+            path=f"/index.php/apps/memories/api/video/transcode/{secrets.token_hex(16)}/{fid}/"
+            shares="apps/files_sharing/api/v1/shares"
+            share=ocs(shares,"owner","POST",{"path":"/clip.mp4","shareType":0,"shareWith":"viewer","permissions":1})
+            def verify_source_bridge(file_id):
+                if not args.bridge:
+                    return
+                log = subprocess.run(["podman","logs",vod], capture_output=True, check=True)
+                marker = f"bridge: worker for file {file_id} up in ".encode()
+                if marker not in log.stdout + log.stderr:
+                    raise RuntimeError("Go-VOD did not use a bridge worker for the fixture")
+
+            def advertised_segment(user=None, jar=None, token=None):
+                def playlist(location):
+                    for attempt in range(15):
+                        status, body = request(location, user, jar=jar)
+                        if status != 409:
+                            break
+                        time.sleep(.3)
+                    require(status, {200}, "playlist")
+                    lines = body.decode().splitlines()
+                    if not lines or lines[0] != "#EXTM3U":
+                        raise RuntimeError("invalid playlist")
+                    return [line for line in lines if line and not line.startswith("#")]
+                def resolve(parent, uri):
+                    parsed = urlsplit(urljoin(origin+parent, uri))
+                    if parsed.netloc != urlsplit(origin).netloc or parsed.scheme != "http":
+                        raise RuntimeError("unexpected playlist origin")
+                    return parsed.path + ("?"+parsed.query if parsed.query else "")
+                query = {"codecs": "h264"}
+                if token:
+                    query["token"] = token
+                master = path + "index.m3u8?" + urlencode(query)
+                variant = next(line for line in playlist(master) if urlsplit(line).path.endswith("direct.m3u8"))
+                variant = resolve(master, variant)
+                return resolve(variant, playlist(variant)[1])
+            viewer_jar="/tmp/lab-viewer"
+            browser_login("viewer", viewer_jar)
+            url=advertised_segment(jar=viewer_jar)
+            status,payload=request(url,jar=viewer_jar)
+            require(status,{200},"Recipient playback")
+            if b"moof" not in payload or b"mdat" not in payload: raise RuntimeError("invalid media fragment")
+            verify_source_bridge(fid)
+            digest=hashlib.sha256(payload).hexdigest()
+            print("Authorized recipient received verified media",digest,flush=True)
+            for _ in range(5):
+                status,body=request(url,jar=viewer_jar,measure=True)
+                require(status,{200},"Warm segment")
+                if body!=payload: raise RuntimeError("warm segment changed")
+            print(f"Median warm segment TTFB {statistics.median(ttfb):.1f} ms (5 requests)", flush=True)
+            if args.integration_web_image:
+                admin_jar = "/tmp/lab-admin-cookies"
+                browser_login("owner", admin_jar)
+                status, csrf = request("/index.php/csrftoken", jar=admin_jar)
+                require(status, {200}, "Admin CSRF token")
+                config = "/index.php/apps/memories/api/system-config"
+                toggle = "memories.vod.playback.enabled"
+
+                def set_playback_grants(enabled):
+                    headers = ("requesttoken: " + json.loads(csrf)["token"],)
+                    body = json.dumps({"value": enabled}).encode()
+                    status, _ = request(f"{config}/{toggle}", method="PUT", body=body,
+                                        mime="application/json", jar=admin_jar, headers=headers)
+                    require(status, {200}, "Save playback admin setting")
+                    status, saved = request(config, jar=admin_jar)
+                    require(status, {200}, "Read playback admin setting")
+                    if json.loads(saved)[toggle] is not enabled:
+                        raise RuntimeError("the playback toggle did not persist")
+
+                # Keep the same cookie and segment URL across the setting change.
+                require(warm_segment(url, viewer_jar)[0], {200}, "Active grant before disabling")
+                set_playback_grants(False)
+                status, body = request(url, jar=viewer_jar, expected_route="php")
+                require(status, {200}, "Fallback after disabling playback grants")
+                if body != payload:
+                    raise RuntimeError("the fallback returned a different segment")
+                set_playback_grants(True)
+                require(warm_segment(url, viewer_jar)[0], {200}, "Playback grants re-enabled")
+
+                # The edge must not route control endpoints or the Go-VOD internal API.
+                for endpoint in ("/playback-control/epoch","/playback-control/invalidate","/vod"):
+                    require(request(endpoint)[0],{401,403,404,405},"Private control route")
+
+            if args.check_grant_api:
+                # Act as the trusted issuer for this transport-only test. The normal
+                # access suite below independently exercises Nextcloud authorization.
+                def internal(leaf, method="GET", opts=(), data=None):
+                    reply=run("podman","exec","-i",nc,"curl","-sS","--max-time","30","-X",method,
+                              "-w","\n%{time_starttransfer} %{http_code}",*opts,"http://localhost:47788"+leaf,data=data)
+                    content, metrics=reply.rsplit(b"\n",1)
+                    seconds,code=metrics.split()
+                    return int(code),content,round(1000*float(seconds),2)
+                auth=["-H","Authorization: Bearer "+control_key]
+                code,epoch,_=internal("/playback-control/epoch",opts=auth)
+                require(code,{200},"Read authorization epoch")
+                client=path.split("/")[-3]
+                status,xml=request(dav,"owner","PROPFIND",query.replace(b"<oc:fileid/>",b"<d:getetag/>"),"application/xml")
+                require(status,{207},"Read file revision")
+                etag=ElementTree.fromstring(xml).findtext(".//{DAV:}getetag").strip('"')
+                envelope=json.dumps({"client":client,"fileid":int(fid),"etag":etag,
+                                     "profile":"direct.m3u8","query":{"codecs":"h264"},"config":{"chunkSize":3},
+                                     # Reuse the authenticated manager already opened by Nextcloud,
+                                     # including the same upstream source transport.
+                                     "goVodAddress":"127.0.0.1:47788"}).encode()
+                code,headers,_=internal("/vod","POST",[*auth,"-H","X-Memories-Playback-Epoch: "+epoch.decode(),
+                                          "-D","-","-o","/dev/null","--data-binary","@-"],envelope)
+                require(code,{200},"Issue grant for checked file revision")
+                token=re.search(rb"(?im)^X-Memories-Playback-Grant: ([A-Za-z0-9_-]{43})\r?$",headers)
+                if not token:raise RuntimeError("expected private issuer response header")
+                cookie=["-b","memories_playback="+token[1].decode()]
+                fast=f"/playback/{client}/{fid}/direct-000001.m4s"
+                values=[]
+                for _ in range(5):
+                    code,data,delay=internal(fast,opts=cookie)
+                    require(code,{200},"Fast media read")
+                    if data!=payload:raise RuntimeError("fast segment differs from baseline")
+                    values.append(delay)
+                require(internal(fast)[0],{403},"No playback credential")
+                require(internal("/playback-control/invalidate","POST",auth)[0],{204},"Invalidate grants")
+                require(internal(fast,opts=cookie)[0],{403},"Read cached media after explicit invalidation")
+                def fresh_grant():
+                    code,current,_=internal("/playback-control/epoch",opts=auth)
+                    require(code,{200},"Get current policy epoch")
+                    code,hdr,_=internal("/vod","POST",[*auth,"-H","X-Memories-Playback-Epoch: "+current.decode(),"-D","-","-o","/dev/null","--data-binary","@-"],envelope)
+                    require(code,{200},"Issue fresh policy grant")
+                    match=re.search(rb"(?im)^X-Memories-Playback-Grant: ([A-Za-z0-9_-]{43})\r?$",hdr)
+                    if not match:raise RuntimeError("missing fresh grant")
+                    return ["-b","memories_playback="+match[1].decode()]
+                renewed=fresh_grant()
+                require(internal(fast,opts=renewed)[0],{200},"Fresh grant")
+                # Make the authority unreachable without restarting either service.
+                socket = authority / "policy.sock"
+                hidden_socket = socket.with_suffix(".offline")
+                socket.rename(hidden_socket)
+                try:
+                    require(internal(fast,opts=renewed)[0],{403},"Unavailable policy reader")
+                finally:
+                    hidden_socket.rename(socket)
+                require(internal(fast,opts=renewed)[0],{403},"A disconnected grant must not return")
+                print("Loss of the policy reader revoked access to the cached fragment",flush=True)
+                print(f"Go-VOD grant: identical bytes; median warm TTFB {statistics.median(values):.1f} ms; explicit revocation denied",flush=True)
+            def check_source_revision(owner_url, owner_jar, old):
+                updated = run(
+                    "podman", "exec", vod, "ffmpeg", "-nostdin", "-v", "error",
+                    "-f", "lavfi", "-i", "color=red:s=160x96:r=10", "-t", "10",
+                    "-threads", "1", "-c:v", "libx264", "-g", "10",
+                    "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1",
+                )
+                # Keep the original segment URL and warmed cookie. The first
+                # request after each committed mutation checks that old grant.
+                require(mutate_source(dav,"PUT",updated,"video/mp4"),{204},"Replace source revision")
+                code,new=request(owner_url,jar=owner_jar,expected_route="php")
+                require(code,{200},"New revision reauthorization")
+                code,body=warm_segment(owner_url,owner_jar)
+                require(code,{200},"Revised file fast read")
+                if body!=new or new==old or b"moof" not in new: raise RuntimeError("stale or invalid revised media")
+                print("Replaced source forced authorization and produced new media bytes",flush=True)
+                require(mutate_source(dav,"DELETE"),{204},"Delete authorized source")
+                code,body=request(owner_url,jar=owner_jar,expected_route="php")
+                require(code,{401,403,404},"First read after file deletion")
+                if b"moof" in body:
+                    raise RuntimeError("cached fragment remains accessible after source deletion")
+                print("Deleted source denied the next read of a cached fragment",flush=True)
+
+            if args.bridge_smoke:
+                owner_jar = "/tmp/lab-bridge-owner"
+                browser_login("owner", owner_jar)
+                owner_url = advertised_segment(jar=owner_jar)
+                status, old = warm_segment(owner_url, owner_jar)
+                require(status, {200}, "Warm owner segment before source mutation")
+                if old != payload:
+                    raise RuntimeError("owner did not receive the original cached fragment")
+                check_source_revision(owner_url, owner_jar, old)
+                print("Bridge source reads, playback grants and source mutation verified", flush=True)
+                return
+
+            def denied(who,scenario,jar=None):
+                status,data=request(url,who,jar=jar)
+                require(status,{401,403,404},scenario)
+                if digest==hashlib.sha256(data).hexdigest() or b"moof" in data:raise RuntimeError("unexpected media")
+                print(scenario, status, flush=True)
+            denied("other","Unshared account")
+            denied(None,"Anonymous request")
+            # Use a real web login for this check. Basic auth would log in again on every GET.
+            jar="/tmp/lab-browser-cookies"
+            browser_login("viewer", jar)
+            browser_url=advertised_segment(jar=jar)
+            status,data=request(browser_url,jar=jar,measure=bool(args.integration_web_image))
+            require(status,{200},"Browser playback")
+            if hashlib.sha256(data).hexdigest()!=digest: raise RuntimeError("browser media mismatch")
+            status,csrf=request("/index.php/csrftoken",jar=jar)
+            require(status,{200},"Browser CSRF")
+            status,_=request("/index.php/logout?"+urlencode({"requesttoken":json.loads(csrf)["token"]}),jar=jar)
+            require(status,{302,303},"Logout")
+            status,data=request(browser_url,jar=jar)
+            require(status,{401,403,404},"First request after browser logout")
+            if b"moof" in data: raise RuntimeError("media on logout")
+            print("First request after browser logout",status,flush=True)
+            # Logout also invalidates other grants on this single node. Prove the
+            # recipient holds a newly working grant immediately before removing the share.
+            url=advertised_segment(jar=viewer_jar)
+            status,data=request(url,jar=viewer_jar,measure=bool(args.integration_web_image))
+            require(status,{200},"Recipient before share revocation")
+            if hashlib.sha256(data).hexdigest()!=digest: raise RuntimeError("recipient media mismatch")
+            ocs(shares+"/"+str(share["id"]),"owner","DELETE")
+            denied(None,"First request after share revocation",viewer_jar)
+            status,data=request(advertised_segment("owner"),"owner")
+            require(status,{200},"Owner after revocation")
+            if hashlib.sha256(data).hexdigest()!=digest: raise RuntimeError("owner media mismatch")
+            print("Owner still receives identical fragment after revocation",flush=True)
+            public=ocs(shares,"owner","POST",{"path":"/clip.mp4","shareType":3,"permissions":1})
+            public_jar="/tmp/lab-public"
+            public_url=advertised_segment(jar=public_jar,token=public["token"])
+            status,data=request(public_url,jar=public_jar,measure=bool(args.integration_web_image))
+            require(status,{200},"Public link playback")
+            if hashlib.sha256(data).hexdigest()!=digest: raise RuntimeError("public media mismatch")
+            # Adding a password changes access while keeping the link and file ID.
+            ocs(shares+"/"+str(public["id"]),"owner","PUT",{"password":secrets.token_urlsafe(16)})
+            status,data=request(public_url,jar=public_jar)
+            require(status,{401,403,404},"Public link after password change")
+            if b"moof" in data:raise RuntimeError("media after link gained a password")
+            print("Existing playback denied when a public link became password protected",flush=True)
+            # Generate another valid share so deletion is tested independently.
+            ocs(shares+"/"+str(public["id"]),"owner","DELETE")
+            public=ocs(shares,"owner","POST",{"path":"/clip.mp4","shareType":3,"permissions":1})
+            public_url=advertised_segment(jar=public_jar,token=public["token"])
+            status,data=request(public_url,jar=public_jar,measure=bool(args.integration_web_image))
+            require(status,{200},"Public link immediately before deletion")
+            ocs(shares+"/"+str(public["id"]),"owner","DELETE")
+            status,data=request(public_url,jar=public_jar)
+            require(status,{401,403,404},"Revoked public link")
+            if b"moof" in data: raise RuntimeError("media after public link revocation")
+            print("First request after public link revocation",status,flush=True)
+            if args.integration_web_image:
+                expires = (date.today()+timedelta(days=1)).isoformat()
+                expiring_share = ocs(shares,"owner","POST",{"path":"/clip.mp4","shareType":3,"permissions":1,"expireDate":expires})
+                expiry_jar = "/tmp/lab-expiring-share"
+                expiring_url = advertised_segment(jar=expiry_jar,token=expiring_share["token"])
+                code,body = request(expiring_url,jar=expiry_jar,expected_route="php")
+                require(code,{200},"Expiring public share playback")
+                code,body = request(expiring_url,jar=expiry_jar,expected_route="php")
+                require(code,{200},"Expiring public share stays on Nextcloud")
+                if hashlib.sha256(body).hexdigest()!=digest:
+                    raise RuntimeError("expiring public share media mismatch")
+                ocs(shares+"/"+str(expiring_share["id"]),"owner","DELETE")
+                print("Public link with a scheduled expiry retained per-request authorization",flush=True)
+
+                owner_jar="/tmp/lab-owner"
+                browser_login("owner", owner_jar)
+                owner_url=advertised_segment(jar=owner_jar)
+                code,old=warm_segment(owner_url, owner_jar)
+                require(code,{200},"Owner fast read")
+                time.sleep(62)
+                code,renewed=request(owner_url,jar=owner_jar,expected_route="php")
+                require(code,{200},"Expired playback reauthorization")
+                code,body=warm_segment(owner_url,owner_jar)
+                require(code,{200},"Renewed fast read")
+                if body!=old or renewed!=old: raise RuntimeError("renewal changed media")
+                print("Expired and idle session renewed via Nextcloud; next read used Go-VOD",flush=True)
+                check_source_revision(owner_url, owner_jar, old)
+            if args.teamfolders_app:
+                occ("group:add","playback-team")
+                for user in ("owner","viewer"):
+                    occ("group:adduser","playback-team",user)
+                folder=occ("groupfolders:create","PlaybackTeam").decode().strip().splitlines()[-1]
+                if not folder.isdecimal():
+                    raise RuntimeError("Team Folder command did not return a folder ID")
+                occ("groupfolders:group",folder,"playback-team","read","write","share")
+                occ("groupfolders:permissions",folder,"--enable")
+                team_dav="/remote.php/dav/files/owner/PlaybackTeam/clip.mp4"
+                require(request(team_dav,"owner","PUT",clip,"video/mp4")[0],{201},"Upload the Team Folder clip")
+                status,xml=request(team_dav,"owner","PROPFIND",query,"application/xml")
+                require(status,{207},"Find the Team Folder file ID")
+                team_file=ElementTree.fromstring(xml).findtext(".//{http://owncloud.org/ns}fileid")
+                if not team_file or not team_file.isdecimal():
+                    raise RuntimeError("Team Folder file ID missing")
+                path=f"/index.php/apps/memories/api/video/transcode/{secrets.token_hex(16)}/{team_file}/"
+                team_jar="/tmp/lab-team-folder"
+                browser_login("viewer", team_jar)
+                team_url=advertised_segment(jar=team_jar)
+                if args.teamfolders_policy:
+                    code,body=warm_segment(team_url,team_jar)
+                else:
+                    code,body=request(team_url,jar=team_jar,expected_route="php")
+                require(code,{200},"Team Folder media")
+                if b"moof" not in body:
+                    raise RuntimeError("invalid Team Folder media")
+                verify_source_bridge(team_file)
+                if args.bridge:
+                    print("Verified Go-VOD bridge workers served the Team Folder source",flush=True)
+                if args.teamfolders_policy:
+                    # Preserve the authenticated session and remove only the
+                    # playback cookie from the PHP control measurements.
+                    jar_body = run("podman","exec",nc,"cat",team_jar)
+                    legacy_jar = "/tmp/lab-team-php"
+                    ttfb.clear()
+                    legacy_cookies = [line for line in jar_body.splitlines()
+                                      if line.split(b"\t")[5:6] != [b"memories_playback"]]
+                    for _ in range(5):
+                        run("podman","exec","-i",nc,"sh","-c",'umask 077; cat > "$1"', "sh",legacy_jar,
+                            data=b"\n".join(legacy_cookies)+b"\n")
+                        status,normal = request(team_url,jar=legacy_jar,expected_route="php",measure=True)
+                        require(status,{200},"Team Folder PHP baseline")
+                        if normal != body:
+                            raise RuntimeError("Team Folder baseline returned different fragment bytes")
+                    original = statistics.median(ttfb)
+                    ttfb.clear()
+                    for _ in range(5):
+                        status,fast = request(team_url,jar=team_jar,expected_route="go-vod",measure=True)
+                        require(status,{200},"Team Folder Go-VOD segment")
+                        if fast != body:
+                            raise RuntimeError("Team Folder fast path returned different fragment bytes")
+                    print(f"Team Folder warm median TTFB: PHP {original:.1f} ms, Go-VOD {statistics.median(ttfb):.1f} ms",flush=True)
+                occ("groupfolders:permissions",folder,"--user","viewer","/clip.mp4","--","-read")
+                code,body=request(team_url,jar=team_jar,expected_route="php")
+                require(code,{401,403,404},"Team Folder file ACL revocation")
+                if b"moof" in body:
+                    raise RuntimeError("Team Folder returned media after access was revoked")
+                route = "Go-VOD" if args.teamfolders_policy else "Nextcloud"
+                print(f"Team Folder served via {route} and denied the next read after a committed ACL change",flush=True)
+                occ("groupfolders:permissions",folder,"--disable")
+                team_url=advertised_segment(jar=team_jar)
+                if args.teamfolders_policy:
+                    code,body=warm_segment(team_url,team_jar)
+                else:
+                    code,body=request(team_url,jar=team_jar,expected_route="php")
+                require(code,{200},"Group-only folder media")
+                if b"moof" not in body:
+                    raise RuntimeError("invalid group-only folder media")
+                # An album collaborator can resolve a Team Folder node through
+                # the owner's mount even though they have no mount of their own.
+                # Album membership is not covered by the playback policy schema.
+                occ("app:enable", "photos")
+                album = "/remote.php/dav/photos/owner/albums/PlaybackAlbum"
+                require(request(album, "owner", "MKCOL")[0], {201}, "Create album")
+                require(request(team_dav, "owner", "COPY", headers=("Destination: "+origin+album+"/clip.mp4",))[0],
+                        {201,204}, "Add Team Folder video to album")
+
+                def update_collaborators(collaborators):
+                    props = ('<d:propertyupdate xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">'
+                             '<d:set><d:prop><nc:collaborators>'
+                             + html.escape(json.dumps(collaborators))
+                             + '</nc:collaborators></d:prop></d:set></d:propertyupdate>')
+                    code,body = request(album, "owner", "PROPPATCH", props.encode(), "application/xml")
+                    require(code, {207}, "Set album collaborators")
+                    if b"200 OK" not in body:
+                        raise RuntimeError("album collaborator property update failed")
+
+                update_collaborators([{"id":"other","label":"Other","type":0}])
+                album_jar = "/tmp/lab-album-viewer"
+                browser_login("other", album_jar)
+                album_url = advertised_segment(jar=album_jar)
+                for _ in range(2):
+                    code,body = request(album_url,jar=album_jar,expected_route="php")
+                    require(code,{200},"Album-only playback")
+                    if b"moof" not in body:
+                        raise RuntimeError("invalid album media")
+                update_collaborators([])
+                code,body = request(album_url,jar=album_jar,expected_route="php")
+                require(code,{401,403,404},"Album membership revocation")
+                if b"moof" in body:
+                    raise RuntimeError("album returned media after access was revoked")
+                print("Album-only Team Folder playback stayed in Nextcloud and denied the next read after revocation",flush=True)
+
+                # Refresh the direct member's grant after creating the album,
+                # then invalidate it by removing the underlying group assignment.
+                if args.teamfolders_policy:
+                    require(warm_segment(team_url,team_jar)[0],{200},"Direct member before group revocation")
+                occ("groupfolders:group",folder,"playback-team","--delete")
+                code,body=request(team_url,jar=team_jar,expected_route="php")
+                require(code,{401,403,404},"Team Folder group access revocation")
+                if b"moof" in body:
+                    raise RuntimeError("Team Folder returned media after its group assignment was removed")
+                print(f"Group-only folder served via {route} and denied the next read after group access was removed",flush=True)
+
+        except Exception:
+            diagnostics = args.scratch / (nc+"-diagnostics")
+            diagnostics.mkdir(mode=0o700)
+            readers = {
+                "php": ["podman","exec",nc,"cat","/tmp/playback-php.log"],
+                "vod": ["podman","logs",vod],
+                "web": ["podman","logs",frontend],
+                "postgres": ["podman","logs",postgres],
+            }
+            for name, command in readers.items():
+                try:
+                    result = subprocess.run(command, capture_output=True, timeout=5)
+                    (diagnostics/(name+".log")).write_bytes(result.stdout+result.stderr)
+                except subprocess.TimeoutExpired:
+                    pass
+            print("Private diagnostic logs saved in",diagnostics,flush=True)
+            raise
+        finally:
+            for container in (frontend,vod,postgres,nc):
+                subprocess.run(["podman","rm","-fv",container],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+
+if __name__=="__main__":
+    main()

@@ -227,14 +227,23 @@ final class FsManager
      */
     public function getUserFileOrNull(int $fileId): ?File
     {
-        // Don't check self for share token
-        if ($this->getShareToken()) {
-            return $this->getShareFile($fileId);
+        return $this->resolveUserFile($fileId)[0];
+    }
+
+    /**
+     * Resolve the file with the ordinary playback permissions. Keep the access
+     * source because an album can return someone else's Team Folder node.
+     *
+     * @return array{File, bool} file and whether its authorization can be delegated
+     */
+    public function getFileForPlaybackGrant(int $fileId): array
+    {
+        [$file, $viaAlbum] = $this->resolveUserFile($fileId);
+        if (null === $file) {
+            throw Exceptions::NotFoundFile($fileId);
         }
 
-        // Check both user folder and album
-        return $this->getUserFolderFile($fileId)
-            ?? $this->getAlbumFile($fileId);
+        return [$file, !$viaAlbum && $this->supportsPlaybackGrant($file)];
     }
 
     /**
@@ -443,6 +452,130 @@ final class FsManager
         }
 
         return true;
+    }
+
+    /**
+     * Check whether committed policy changes cover the mount that supplied
+     * the already-authorized file.
+     */
+    private function supportsPlaybackGrant(File $file): bool
+    {
+        try {
+            $mount = $file->getMountPoint();
+            $home = \OC\Files\Mount\LocalHomeMountProvider::class;
+            // External access-control rules can change without touching
+            // file or share rows. Include group-only app enablement here,
+            // because public-link requests can run without a user session.
+            $enabledApps = \OCP\Server::get(\OCP\App\IAppManager::class)->getEnabledApps();
+            if (\in_array('files_accesscontrol', $enabledApps, true)) {
+                return false;
+            }
+            if (null !== $this->getShareToken()) {
+                // Expiring links and password challenges stay with Nextcloud.
+                $share = $this->getShareObject();
+
+                return null !== $share && null === $share->getExpirationDate()
+                    && empty($share->getPassword()) && $mount->getMountProvider() === $home
+                    && $this->hasLocalShareOwner($share);
+            }
+
+            $user = $this->userSession->getUser();
+            if (null === $user || 'Database' !== $user->getBackendClassName()) {
+                return false;
+            }
+            if ($mount->getMountProvider() === $home) {
+                return $file->getOwner()?->getUID() === $user->getUID();
+            }
+            if ($mount instanceof \OCA\GroupFolders\Mount\GroupMountPoint) {
+                return $this->systemConfig->get('memories.vod.playback_team_folders')
+                    && $this->supportsTeamFolderPlayback($mount);
+            }
+            if (!$mount instanceof \OCA\Files_Sharing\SharedMount) {
+                return false;
+            }
+
+            // The aggregated mount share does not identify the recipient.
+            // Check the actual share whose changes the database tracks.
+            $shares = $mount->getGroupedShares();
+            if (1 !== \count($shares)) {
+                return false;
+            }
+            $share = reset($shares);
+
+            return IShare::TYPE_USER === $share->getShareType()
+                && $share->getSharedWith() === $user->getUID()
+                && null === $share->getExpirationDate()
+                && $this->hasLocalShareOwner($share)
+                && $share->getNode()->getMountPoint()->getMountProvider() === $home;
+        } catch (\Throwable) {
+            // An optional provider may expose a different API. The file
+            // resolver already authorized the original PHP request.
+            return false;
+        }
+    }
+
+    /**
+     * A local home mount can belong to an externally managed identity.
+     * The policy revision covers local account changes and original shares.
+     */
+    private function hasLocalShareOwner(IShare $share): bool
+    {
+        $owner = $share->getShareOwner();
+
+        return $owner === $share->getSharedBy()
+            && 'Database' === $this->userManager->get($owner)?->getBackendClassName();
+    }
+
+    /** @return array{?File, bool} File and whether access came from an album. */
+    private function resolveUserFile(int $fileId): array
+    {
+        if ($this->getShareToken()) {
+            return [$this->getShareFile($fileId), $this->hasAlbumToken()];
+        }
+
+        $file = $this->getUserFolderFile($fileId);
+
+        return null !== $file ? [$file, false] : [$this->getAlbumFile($fileId), true];
+    }
+
+    private function supportsTeamFolderPlayback(\OCA\GroupFolders\Mount\GroupMountPoint $mount): bool
+    {
+        // The admin setting allows delegation only if the live policy view
+        // confirms that all Team Folders triggers are present and enabled.
+        $connection = \OCP\Server::get(\OCP\IDBConnection::class);
+        $policy = $connection->getQueryBuilder()
+            ->select('team_folders')
+            ->from('memories_playback_policy_active')
+            ->executeQuery()
+            ->fetchOne()
+        ;
+        if (1 !== (int) $policy) {
+            return false;
+        }
+
+        $backends = \OCP\Server::get(\OCP\IGroupManager::class)->getBackends();
+        if (1 !== \count($backends) || !reset($backends) instanceof \OC\Group\Database
+            || true !== $mount->getStorage()?->isLocal() || $mount->getFolder()->isTeamSpace()) {
+            return false;
+        }
+
+        $folder = \OCP\Server::get(\OCA\GroupFolders\Folder\FolderManager::class)->getFolder($mount->getFolderId());
+        if (null === $folder || !$folder->groups) {
+            return false;
+        }
+        foreach ($folder->groups as $mapping) {
+            if ('group' !== $mapping['type']) {
+                return false;
+            }
+        }
+
+        $acl = $connection->getQueryBuilder();
+        $acl->select('fileid')->from('group_folders_acl')
+            ->where($acl->expr()->notIn('mapping_type', $acl->createNamedParameter(['user', 'group'], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_STR_ARRAY)))
+            ->setMaxResults(1)
+        ;
+
+        return false === $acl->executeQuery()->fetchOne();
     }
 
     /**

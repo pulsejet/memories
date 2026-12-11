@@ -17,6 +17,8 @@ use OCP\IUserSession;
 
 final class SystemConfig
 {
+    public const PLAYBACK_GRANTS = 'memories.vod.playback.enabled';
+
     // Do not change the next line, it's used by the docs
     // to generate the default config page
     public const DEFAULTS = [
@@ -76,6 +78,13 @@ final class SystemConfig
 
         // Disable transcoding
         'memories.vod.disable' => true,
+
+        // Opt in to serving authorized HLS segments directly from Go-VOD.
+        'memories.vod.playback.enabled' => false,
+
+        // Path to the private Go-VOD playback control credential.
+        'memories.vod.playback_key_file' => '',
+        'memories.vod.playback_team_folders' => false,
 
         // VA-API configuration options
         'memories.vod.vaapi' => false,  // Transcode with VA-API
@@ -213,6 +222,12 @@ final class SystemConfig
         // Use the default value if not provided
         $default ??= self::DEFAULTS[$key];
 
+        // The policy reader sees this setting and its revocation generation
+        // in the same database snapshot.
+        if (self::PLAYBACK_GRANTS === $key) {
+            return '1' === $this->appConfig->getValueString(Application::APPNAME, $key);
+        }
+
         // Get the value from the config
         $value = $this->config->getSystemValue($key, $default);
 
@@ -256,6 +271,12 @@ final class SystemConfig
         // Do not allow null for non-app keys
         if (!$isAppKey && null === $value) {
             throw new \InvalidArgumentException("Invalid value for system config {$key}, null is not allowed");
+        }
+
+        if (self::PLAYBACK_GRANTS === $key) {
+            $this->appConfig->setValueString(Application::APPNAME, $key, true === $value ? '1' : '0');
+
+            return;
         }
 
         $config = $this->config;
