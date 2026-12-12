@@ -273,7 +273,6 @@
     "Unchanged" : "Nespremenjeno",
     "Reset" : "Ponastavi",
     "Remove location" : "Odstrani mesto",
-    "Some items may be missing the date metadata. Do you want to attempt copying the currently known timestamp to the metadata (recommended)? Othewise, the timestamp may be reset to the current time." : "Nekateri elementi morda nimajo metapodatkov o datumu. Želite poskusiti kopirati trenutno znani časovni žig v metapodatke (priporočeno)? V nasprotnem primeru se časovni žig lahko ponastavi na trenutni čas.",
     "Date / Time" : "Datum / Čas",
     "Collaborative Tags" : "Sodelovalske oznake",
     "EXIF Fields" : "Polja EXIF",

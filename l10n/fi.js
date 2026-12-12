@@ -173,7 +173,6 @@ OC.L10N.register(
     "Enable NVENC Temporal AQ" : "Ota käyttöön NVENC Temporal AQ",
     "CUDA scaler" : "CUDA-skaalain",
     "NPP scaler" : "NPP-skaalain",
-    "Memories uses the go-vod transcoder. You can run go-vod exernally (e.g. in a separate Docker container for hardware acceleration) or use the built-in transcoder. To use an external transcoder, enable the following option and follow the instructions in the documentation:" : "Muistot-sovellus käyttää go-vod-transkooderia. Go-vodi voidaan ajaa ulkoisesti (esim. erillisessä Docker-säilössä laitekiihdytyksellä) tai käyttää sisäänrakennettua transkooderia. Seuraa dokumentaation ohjeistusta:",
     "Binary path (local only)" : "Binäärin polku (vain paikallinen)",
     "Quality Factor (15 - 45) (default 25)" : "Laadun kerroin (15 - 45) (oletus 25)",
     "Template" : "Malli",

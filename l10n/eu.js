@@ -143,7 +143,6 @@ OC.L10N.register(
     "CUDA scaler" : "CUDA eskalatzailea",
     "NPP scaler" : "NPP eskalatzailea",
     "Transcoder" : "Transkodetzailea",
-    "Memories uses the go-vod transcoder. You can run go-vod exernally (e.g. in a separate Docker container for hardware acceleration) or use the built-in transcoder. To use an external transcoder, enable the following option and follow the instructions in the documentation:" : "Memories-ek go-vod transkodetzailea erabiltzen du. Go-vod exekutatu dezakezu (adibidez, Docker edukiontzi bereizi batean hardware azeleraziorako) edo integratutako transkodetzailea erabil dezakezu. Kanpoko transkodetzaile bat erabiltzeko, gaitu aukera hau eta jarraitu dokumentazioko argibideak:",
     "Binary path (local only)" : "Bide-izen bitarra (lokala soilik)",
     "Bind address (local only)" : "Lotu helbidea (lokala soilik)",
     "Template" : "Txantiloia",

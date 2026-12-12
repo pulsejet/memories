@@ -196,7 +196,6 @@ OC.L10N.register(
     "NPP scaler" : "NPP méretező",
     "Some NVENC devices have issues with force_key_frames." : "Néhány NVENC eszköznek problémái lehetnek a force_key_frame használattal.",
     "Transcoder" : "Transcoder",
-    "Memories uses the go-vod transcoder. You can run go-vod exernally (e.g. in a separate Docker container for hardware acceleration) or use the built-in transcoder. To use an external transcoder, enable the following option and follow the instructions in the documentation:" : "Az Emlékek a go-vod átkódolót használja. Futtathatja a go-vodot külsőleg (például külön Docker konténerben a hardveres gyorsításhoz), vagy használhatja a beépített átkódolót. Külső átkódoló használatához engedélyezze a következő beállítást, és kövesse az utasításokat a dokumentációban:",
     "Enable external transcoder" : "Külső transcoder engedélyezése",
     "Binary path (local only)" : "Bináris útvonala (csak helyi esetén)",
     "Bind address (local only)" : "Kötési cím (csak helyi esetén)",

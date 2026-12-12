@@ -205,7 +205,6 @@ OC.L10N.register(
     "Due to a bug in certain hardware drivers, videos may appear in incorrect orientations when streaming. This can be resolved in some cases by rotating the video on the accelerator." : "Z powodu błędu w niektórych sterownikach sprzętowych filmy mogą być wyświetlane w nieprawidłowej orientacji podczas przesyłania strumieniowego. W niektórych przypadkach można temu zaradzić, obracając wideo na akceleratorze.",
     "Enable streaming transpose workaround" : "Włączenie obejścia transpozycji strumieniowej",
     "Transcoder" : "Transkoder",
-    "Memories uses the go-vod transcoder. You can run go-vod exernally (e.g. in a separate Docker container for hardware acceleration) or use the built-in transcoder. To use an external transcoder, enable the following option and follow the instructions in the documentation:" : "Aplikacja Wspomnienia wykorzystuje transkoder go-vod. Możesz uruchomić go-vod zewnętrznie (np. w oddzielnym kontenerze Dockera dla akceleracji sprzętowej) lub użyć wbudowanego transkodera. Aby korzystać z zewnętrznego transkodera, należy włączyć poniższą opcję i postępować zgodnie z instrukcjami zawartymi w dokumentacji:",
     "Binary path (local only)" : "Ścieżka binarna (tylko lokalnie)",
     "Bind address (local only)" : "Binduj adress (tylko lokalnie)",
     "Default high resolution image loading behavior of the photo viewer." : "Domyślne zachowanie przeglądarki zdjęć podczas ładowania obrazów w wysokiej rozdzielczości.",
