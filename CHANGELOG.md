@@ -2,9 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [v11.1.5] - 2026-12-15
 
+- **Security**: Update bundled exiftool to 13.69 for CVE-2026-151084 ([#1879](https://github.com/pulsejet/memories/issues/1879))
 - **Feature**: Remember the selected video quality across playbacks ([#1856](https://github.com/pulsejet/memories/issues/1856))
+- **Feature**: Option to skip full-res loading for RAW files in the viewer.
+- **Feature**: Click on a video to toggle playback.
+- **Fix**: Click-to-zoom on images.
+- **Fix**: Include live photo videos and keep file mtime in zip downloads.
+- **Fix**: Drop stale EXIF thumbnail after rotation.
+- **Fix**: Duplicate place names in the file info address.
+- **Fix**: Timecode track in transcoded video segments.
 
 ## [v11.1.4] - 2026-11-12
 
