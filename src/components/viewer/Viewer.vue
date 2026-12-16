@@ -1383,8 +1383,8 @@ function keydown(e: KeyboardEvent) {
   if (e.key === 'M' && e.shiftKey) {
     editMetadata();
   }
-  
-  if (e.key === 'S' && e.shiftKey) {
+
+  if (e.key === 'S' && e.shiftKey && actions.value.find((a) => a.id === 'favorite')?.if) {
     favoriteCurrent();
   }
 }
