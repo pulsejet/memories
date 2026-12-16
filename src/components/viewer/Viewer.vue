@@ -1383,6 +1383,10 @@ function keydown(e: KeyboardEvent) {
   if (e.key === 'M' && e.shiftKey) {
     editMetadata();
   }
+  
+  if (e.key === 'S' && e.shiftKey) {
+    favoriteCurrent();
+  }
 }
 
 /** Delete this photo and refresh */
