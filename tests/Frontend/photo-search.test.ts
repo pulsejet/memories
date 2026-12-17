@@ -4,6 +4,7 @@ import {
   resolvePhotoSearch as resolve,
   completionTerm,
   completePhotoSearch,
+  includePersonFilter,
 } from '../../src/services/photo-search';
 const clusters = [
   { name: 'Alice', cluster_id: 1, cluster_type: 'recognize', user_id: 'alice' },
@@ -31,4 +32,11 @@ assert.equal(completePhotoSearch('Alice+Bo', 'Bob'), 'Alice+Bob');
 assert.equal(completePhotoSearch('Alice-lieu:Sa', 'Saint-Jean'), 'Alice-lieu:"Saint-Jean"');
 assert.equal(completePhotoSearch('Alice lieu:"Saint-Je', 'Saint-Jean'), 'Alice lieu:"Saint-Jean"');
 assert.equal(completePhotoSearch('Alice + Bo', 'Bob'), 'Alice + Bob');
+assert.deepEqual(includePersonFilter(['-2', '3'], '2'), ['2', '3']);
+assert.deepEqual(includePersonFilter(['2', '3'], '2'), ['2', '3']);
+assert.deepEqual(includePersonFilter(['2', '3'], '4'), ['2', '3', '4']);
+assert.deepEqual(includePersonFilter(['-2', '2'], '2'), ['2']);
+assert.deepEqual(includePersonFilter(['-2', '3', '4', '5', '6', '7', '8', '9'], '2'), [
+  '2', '3', '4', '5', '6', '7', '8', '9',
+]);
 console.log('Photo search parser, resolution and completion checks passed');

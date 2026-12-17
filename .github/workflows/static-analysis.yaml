@@ -82,5 +82,10 @@ jobs:
       - name: Run vue-tsc
         run: npx vue-tsc --noEmit --skipLibCheck
 
+      - name: Run photo search tests
+        run: |
+          npx --no-install tsx tests/Frontend/people-search.test.ts
+          npx --no-install tsx tests/Frontend/photo-search.test.ts
+
       - name: Run Prettier
         run: npx prettier src --check

@@ -30,6 +30,7 @@ import FaceList from '@components/modal/FaceList.vue';
 import Modal from '@components/modal/Modal.vue';
 import { useModal } from '@services/modal';
 import { t } from '@services/l10n';
+import { includePersonFilter } from '@services/photo-search';
 import { showError } from '@services/utils/dialog';
 import * as dav from '@services/dav';
 import type { IFace } from '@typings';
@@ -62,10 +63,10 @@ async function loadFaces() {
 }
 
 watch(
-  () => route.path,
-  () => {
-    faces.value = [];
-    if (selected.value.length) void loadFaces();
+  [() => route.path, selected],
+  ([path, ids], previous) => {
+    if (path !== previous?.[0]) faces.value = [];
+    if (ids.length && !faces.value.length) void loadFaces();
   },
   { immediate: true },
 );
@@ -79,7 +80,7 @@ async function select(face: IFace) {
   const id = String(face.cluster_id);
   if (!/^[1-9][0-9]{0,17}$/.test(id) || selected.value.length >= 8) return;
   await close();
-  await update([...new Set([...selected.value, id])]);
+  await update(includePersonFilter(selected.value, id));
 }
 
 async function remove(id: string) {

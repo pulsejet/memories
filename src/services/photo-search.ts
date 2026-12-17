@@ -85,3 +85,7 @@ export function completePhotoSearch(value: string, name: string): string {
   const quoted = /[+\-":]|\b(?:lieu|place):/i.test(name) ? `"${name}"` : name;
   return value.slice(0, term.start) + quoted;
 }
+
+export function includePersonFilter(filters: string[], id: string): string[] {
+  return [...new Set([...filters.map((filter) => (filter === '-' + id ? id : filter)), id])];
+}
