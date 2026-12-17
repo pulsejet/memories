@@ -277,6 +277,7 @@
     "Your videos will appear here" : "Zure bideoak hemen agertuko dira",
     "Create an album to get started" : "Sortu album bat hasteko",
     "Archive photos you don't want to see in your timeline" : "Artxibatu zure denbora-lerroan ikusi nahi ez dituzun argazkiak",
+    "Deleted photos will appear here." : "Ezabatutako argazkiak hemen agertuko dira.",
     "Tag photos to find them easily" : "Etiketatu argazkiak modu errazean aurkitzeko",
     "Places you have been to will appear here" : "Hemen egon zaren tokiak agertuko dira",
     "Nothing to show here" : "Hemen ez dago ezer erakusteko",
@@ -290,6 +291,8 @@
     "Timeline view" : "Denbora-lerro ikuspegia",
     "Move left" : "Mugitu ezkerrera",
     "Move right" : "Mugitu eskuinera",
+    "Empty trash?" : "Hustu zakarrontzia?",
+    "Empty trash" : "Hustu zakarrontzia",
     "Upload failed" : "igotzeak huts egin du",
     "Unsaved changes" : "Gorde gabeko aldaketak",
     "Drop changes" : "Jaregin aldaketak",
@@ -315,6 +318,7 @@
     "Light" : "Argia",
     "Color" : "Kolorea",
     "Detail" : "Xehetasuna",
+    "Presets" : "Aurrezarpenak",
     "Play" : "Jokatu",
     "Exit fullscreen" : "Irten pantaila osotik",
     "Fullscreen" : "Pantaila osoa",
@@ -356,11 +360,13 @@
     "Failed to favorite files." : "Fitxategiak gogoko egiteak huts egin du.",
     "Failed to favorite some files." : "Ezin izan dira fitxategi batzuk gogoko gisa gehitu.",
     "Failed to favorite {fileName}." : "Ezin izan da {fileName} gogoko egin.",
+    "Trash emptied" : "Zakarrontzia hustu da",
     "Shared Folder" : "Partekatutako karpeta",
     "Setup" : "Konfigurazioa",
     "Yes" : "Bai",
     "No" : "Ez",
     "Choose {file}" : "Aukeratu {file}",
-    "Choose" : "Aukeratu"
+    "Choose" : "Aukeratu",
+    "This action cannot be undone." : "Ekintza hau ezin da desegin."
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
