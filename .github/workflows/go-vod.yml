@@ -8,10 +8,16 @@ on:
       - "go-vod/*"
     paths:
       - "go-vod/**"
+      - "scripts/playback-policy-schema"
+      - "scripts/test-playback-policy"
+      - "lib/Settings/SystemConfig.php"
       - ".github/workflows/go-vod.yml"
   pull_request:
     paths:
       - "go-vod/**"
+      - "scripts/playback-policy-schema"
+      - "scripts/test-playback-policy"
+      - "lib/Settings/SystemConfig.php"
       - ".github/workflows/go-vod.yml"
 
 concurrency:
@@ -19,6 +25,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  playback-policy:
+    name: Playback policy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: playback
+          POSTGRES_USER: playback
+          POSTGRES_PASSWORD: playback
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U playback -d playback"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install PostgreSQL client if needed
+        run: |
+          if ! command -v psql >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+      - name: Test SQLite and PostgreSQL policy
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGDATABASE: playback
+          PGUSER: playback
+          PGPASSWORD: playback
+        run: |
+          python3 scripts/test-playback-policy sqlite
+          python3 scripts/test-playback-policy postgresql
+
   binary:
     name: Binary
     runs-on: ubuntu-latest
