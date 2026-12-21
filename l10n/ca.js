@@ -2,6 +2,7 @@ OC.L10N.register(
     "memories",
     {
     "Download" : "Baixa",
+    "Memories" : "Memòries",
     "People" : "Gent",
     "Timeline" : "Línia de temps",
     "Explore" : "Explora",
