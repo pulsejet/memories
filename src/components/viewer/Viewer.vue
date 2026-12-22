@@ -258,6 +258,9 @@ const sidebarAbort = useAbort();
 /** Photo keys for which an imageInfo request is currently ongoing */
 const imageInfoLoading = new Set<string>();
 
+/** File IDs for which a rating change is currently ongoing */
+const ratingUpdating = new Set<number>();
+
 /** Refresh the timeline on close; doing it earlier would shift the open list */
 let refreshOnClose = false;
 
@@ -1399,6 +1402,12 @@ function keydown(e: KeyboardEvent) {
   if (e.key === 'S' && e.shiftKey && actions.value.find((a) => a.id === 'favorite')?.if) {
     favoriteCurrent();
   }
+
+  // Some layouts (e.g. AZERTY) need shift for digits, so match the physical key too
+  const digit = /^\d$/.test(e.key) ? e.key : e.code.match(/^Digit(\d)$/)?.[1];
+  if (digit && Number(digit) <= 5 && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    rateCurrent(Number(digit));
+  }
 }
 
 /** Delete this photo and refresh */
@@ -1481,6 +1490,24 @@ async function favoriteCurrent() {
     }
   } finally {
     updateLoading(-1);
+  }
+}
+
+/** Rate the current photo, 0 to clear the rating */
+async function rateCurrent(rating: number) {
+  const photo = currentPhoto.value;
+  if (!photo?.imageInfo || !canEdit.value || routeIs.Public || isLocal.value) return;
+  if (rating === (photo.rating ?? 0) || ratingUpdating.has(photo.fileid)) return;
+
+  ratingUpdating.add(photo.fileid);
+  try {
+    if (!rating && !(await utils.dialogs.removeRating())) return;
+
+    updateLoading(1);
+    await dav.setRating(photo.imageInfo, rating, photo).finally(() => updateLoading(-1));
+    photoswipe.value?.element?.classList.add('pswp--ui-visible');
+  } finally {
+    ratingUpdating.delete(photo.fileid);
   }
 }
 
