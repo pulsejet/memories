@@ -1414,6 +1414,7 @@ async function fetchDayExpire(signal: AbortSignal = abort.signal) {
 
             // copy over flags
             copyPhotoFlags(now, curr);
+            curr.rating = now.rating;
 
             // keep merged local copy up to date
             curr.local_photo = now.local_photo;

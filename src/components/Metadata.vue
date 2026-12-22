@@ -110,11 +110,9 @@ import LocationIcon from 'vue-material-design-icons/MapMarker.vue';
 import TagIcon from 'vue-material-design-icons/Tag.vue';
 
 import { t, getCanonicalLocale } from '@services/l10n';
-import { API } from '@services/API';
 import { cacheData, getCachedData } from '@services/cache';
 import { isAbortError, useAbort } from '@services/utils/abort-vue';
 import * as utils from '@services/utils/common';
-import { showError } from '@services/utils/dialog';
 import * as dav from '@services/dav';
 
 import type { IImageInfo, IPhoto, IExif } from '@typings';
@@ -490,21 +488,9 @@ function editGeo() {
 
 /** Save the star rating to the file */
 async function setRating(value: number) {
-  const id = fileid.value!;
-  const raw: IExif = { Rating: value };
-
-  // Without an EXIF date, writing the file would reset the date taken
-  if (!exif.value.DateTimeOriginal && !exif.value.CreateDate) {
-    raw.AllDates = utils.getExifDateStr(new Date(baseInfo.value.datetaken * 1000));
-  }
-
   try {
     saving.value = true;
-    await axios.patch<IImageInfo>(API.IMAGE_SETEXIF(id), { raw });
-    utils.bus.emit('files:file:updated', { fileid: id });
-  } catch (e: any) {
-    console.error(e);
-    showError(e.response?.data?.message ?? t('memories', 'Failed to save rating'));
+    await dav.setRating(baseInfo.value, value, _m.viewer.currentPhoto);
   } finally {
     saving.value = false;
   }

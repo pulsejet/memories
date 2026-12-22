@@ -80,6 +80,7 @@
           {{ currentPhoto.imageInfo.exif.Description }}
         </div>
         <ViewerDateAddress :photo="currentPhoto" :two-lines="false" />
+        <RatingBadge v-if="currentPhoto?.rating" class="rating" :rating="currentPhoto.rating" :size="20" />
       </div>
 
       <MobileBottomBar v-if="photoswipe && bottomActions.length" class="viewer-mobile-actions" dark>
@@ -141,6 +142,7 @@ import ViewerDateAddress from './ViewerDateAddress.vue';
 import ViewerBottomSheet from './ViewerBottomSheet.vue';
 import ViewerSheetGestures from './ViewerSheetGestures.vue';
 import MobileBottomBar from '@components/MobileBottomBar.vue';
+import RatingBadge from '@components/RatingBadge.vue';
 import XLoadingIcon from '@components/XLoadingIcon.vue';
 import * as ximg from '@components/frame/XImgCache';
 
@@ -1821,6 +1823,15 @@ function updateAlbums() {
       font-size: 0.9em;
       word-break: break-word;
       line-height: 1.2em;
+    }
+  }
+
+  .rating {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    @media (max-width: 768px) {
+      display: none; // shown below the date
     }
   }
 

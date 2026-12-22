@@ -278,6 +278,8 @@ async function save() {
         // Update image size
         p.h = info.data?.h ?? p.h;
         p.w = info.data?.w ?? p.w;
+        // Form values are strings
+        if (raw.Rating !== undefined) p.rating = Number(raw.Rating);
 
         // If orientation was updated we need to change
         // the ETag so that the preview is updated.
