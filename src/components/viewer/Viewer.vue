@@ -256,6 +256,9 @@ const sidebarAbort = useAbort();
 /** Photo keys for which an imageInfo request is currently ongoing */
 const imageInfoLoading = new Set<string>();
 
+/** Refresh the timeline on close; doing it earlier would shift the open list */
+let refreshOnClose = false;
+
 /** Tap-to-click patch handlers for viewer chrome buttons */
 const tapPatch = markRaw(
   makeTapPatch({
@@ -622,6 +625,8 @@ function updateTitle(photo: IPhoto | undefined) {
 
 /** Event on file changed */
 function handleFileUpdated({ fileid }: { fileid: number }) {
+  refreshOnClose ||= isOpen.value && routeIs.Ratings;
+
   const photo = currentPhoto.value;
   const isvideo = (photo?.flag ?? 0) & constants.FLAG_IS_VIDEO;
   if (photo?.fileid === fileid && !isvideo) {
@@ -839,6 +844,11 @@ async function createBase(args: PhotoSwipeOptions) {
     showNewFile = () => {};
     clearTimeout(slideshowTimer.value);
     slideshowTimer.value = 0;
+
+    if (refreshOnClose) {
+      refreshOnClose = false;
+      utils.bus.emit('memories:timeline:soft-refresh', null);
+    }
   });
 
   // Update vue route for deep linking

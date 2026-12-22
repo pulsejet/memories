@@ -929,6 +929,14 @@ function getQuery() {
     set(DaysFilterType.TAG, name);
   }
 
+  // Ratings
+  if (routeIs.Ratings) {
+    if (!name) {
+      throw new Error('Invalid rating route');
+    }
+    set(DaysFilterType.RATING, name === '0' ? constants.RATINGS_NULL : name);
+  }
+
   // Map Bounds
   if (routeIs.Map) {
     const bounds = route.query.b?.toString();

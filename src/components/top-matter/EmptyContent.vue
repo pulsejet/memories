@@ -72,6 +72,9 @@ const emptyViewDescription = computed((): string => {
   if (routeIs.Tags) {
     return t('memories', 'Tag photos to find them easily');
   }
+  if (routeIs.Ratings) {
+    return t('memories', 'Rate photos to find them easily');
+  }
   if (routeIs.Places) {
     return t('memories', 'Places you have been to will appear here');
   }

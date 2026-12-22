@@ -51,6 +51,8 @@ async function fetchClusters(signal: AbortSignal): Promise<ICluster[]> {
     return await dav.getAlbums({ signal });
   } else if (routeIs.Tags) {
     return await dav.getTags({ signal });
+  } else if (routeIs.Ratings) {
+    return await dav.getRatings({ signal });
   } else if (routeIs.Recognize) {
     return await dav.getFaceList('recognize', { signal });
   } else if (routeIs.FaceRecognition) {
