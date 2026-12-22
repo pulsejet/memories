@@ -40,4 +40,16 @@ test.describe('@api Image setExif', () => {
     expect(after.exif?.Description).toBe(randomDesc);
     expect(after.exif?.Title).toBe(randomTitle);
   });
+
+  test('Set and clear rating via setExif', async ({ request }) => {
+    const dav = new DavClient(request);
+
+    for (const Rating of [4, 0]) {
+      const res = await request.patch(`${appUrl}/api/image/set-exif/${fileid}`, {
+        data: { raw: { Rating } },
+      });
+      expect(res.ok()).toBeTruthy();
+      expect((await dav.imageInfo(fileid)).exif?.Rating).toBe(Rating);
+    }
+  });
 });

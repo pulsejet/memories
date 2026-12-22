@@ -348,7 +348,7 @@ final class ImageController extends ApiController
 
             // Only tags editable from the UI may be set (see EditMetadataModal)
             $allowed = [
-                'AllDates', 'Orientation', 'Title', 'Description', 'Label',
+                'AllDates', 'Orientation', 'Title', 'Description', 'Label', 'Rating',
                 'Make', 'Model', 'LensModel', 'Copyright', 'GPSLatitude',
                 'GPSLongitude', 'GPSLatitudeRef', 'GPSLongitudeRef', 'GPSCoordinates',
             ];
