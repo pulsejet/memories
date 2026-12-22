@@ -350,7 +350,7 @@ OC.L10N.register(
     "Oldest" : "Älteste",
     "Title" : "Titel",
     "Description" : "Beschreibung",
-    "Label" : "Kennzeichnung",
+    "Label" : "Beschriftung",
     "Camera Make" : "Kameramarke",
     "Camera Model" : "Kameramodell",
     "Lens Model" : "Linsenmodell",
