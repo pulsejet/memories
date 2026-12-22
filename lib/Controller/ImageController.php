@@ -359,7 +359,13 @@ final class ImageController extends ApiController
             }
 
             // Set the exif data
+            $justEdited = $file->getMTime() >= time();
             $this->exif->setFileExif($file, $raw);
+
+            // The write hook skips the file if edited twice within the same second
+            if ($justEdited) {
+                $this->index->indexFile($file, force: true);
+            }
 
             // If rotation changed then update the previews
             if ($raw['Orientation'] ?? false) {
