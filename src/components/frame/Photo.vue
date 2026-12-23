@@ -45,6 +45,7 @@
       </div>
 
       <div class="flag bottom-left">
+        <RatingBadge v-if="data.rating" :rating="data.rating" :size="14" />
         <span class="shared-by" v-if="showOwnerName && sharedBy">{{ sharedBy }}</span>
         <span class="basename" v-if="showBasename">{{ data.basename }}</span>
       </div>
@@ -106,6 +107,7 @@ import RawIcon from 'vue-material-design-icons/Raw.vue';
 
 import type { IDay, IPhoto } from '@typings';
 import XImg from '@components/frame/XImg.vue';
+import RatingBadge from '@components/RatingBadge.vue';
 
 import errorsvg from '@assets/error.svg';
 
@@ -226,7 +228,7 @@ const sharedBy = computed((): string | null => {
 });
 
 const hasBottomText = computed((): boolean => {
-  return (showOwnerName.value && !!sharedBy.value) || showBasename.value;
+  return (showOwnerName.value && !!sharedBy.value) || showBasename.value || !!props.data.rating;
 });
 
 /** Get url of the photo */

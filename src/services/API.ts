@@ -29,6 +29,7 @@ export const enum DaysFilterType {
   FACERECOGNITION = 'facerecognition',
   PLACE = 'places',
   TAG = 'tags',
+  RATING = 'ratings',
   MAP_BOUNDS = 'mapbounds',
 
   FACE_RECT = 'facerect',
@@ -104,6 +105,10 @@ export class API {
 
   static TAG_LIST() {
     return gen(`${BASE}/clusters/tags`);
+  }
+
+  static RATING_LIST() {
+    return gen(`${BASE}/clusters/ratings`);
   }
 
   static TAG_SET(fileid: string | number) {

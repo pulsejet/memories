@@ -14,6 +14,7 @@
     <div class="time-line" v-if="timeStr">
       {{ timeStr }}<template v-if="addressShort"> &bull; {{ addressShort }}</template>
     </div>
+    <RatingBadge v-if="photo?.rating" :rating="photo.rating" />
   </template>
 
   <!-- Desktop bottom bar, one line DATE+TIME+ADDR -->
@@ -46,6 +47,7 @@ import { fragment } from '@services/route-fragment';
 import * as utils from '@services/utils/common';
 import * as nativex from '@native';
 
+import RatingBadge from '@components/RatingBadge.vue';
 import ChevronRightIcon from 'vue-material-design-icons/ChevronRight.vue';
 
 import type { IPhoto } from '@typings';

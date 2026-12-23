@@ -1,7 +1,7 @@
 import type { RouteLocationNormalized } from 'vue-router';
 
 import { routes } from './router';
-import { translate as t } from '@services/l10n';
+import { t, n } from '@services/l10n';
 
 export function viewName(route: RouteLocationNormalized): string {
   switch (route.name) {
@@ -28,12 +28,20 @@ export function viewName(route: RouteLocationNormalized): string {
     case routes.TagsList.name:
     case routes.Tags.name:
       return t('memories', 'Tags');
+    case routes.RatingsList.name:
+    case routes.Ratings.name:
+      return t('memories', 'Ratings');
     case routes.PlacesList.name:
     case routes.Places.name:
       return t('memories', 'Places');
     default:
       return String();
   }
+}
+
+export function ratingName(name: string): string {
+  const stars = Number(name);
+  return stars ? n('memories', '{n} star', '{n} stars', stars, { n: stars }) : t('memories', 'Unrated');
 }
 
 export function albumDisplayName(name: string): string {

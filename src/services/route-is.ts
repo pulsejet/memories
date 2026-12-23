@@ -72,6 +72,9 @@ export function routeIs(route: RouteLocation) {
     get Tags(): boolean {
       return isName(route, routes.TagsList.name, routes.Tags.name);
     },
+    get Ratings(): boolean {
+      return isName(route, routes.RatingsList.name, routes.Ratings.name);
+    },
     get FolderShare(): boolean {
       return isName(route, routes.FolderShare.name);
     },
@@ -115,6 +118,8 @@ export function routeIs(route: RouteLocation) {
         routes.Places.name,
         routes.TagsList.name,
         routes.Tags.name,
+        routes.RatingsList.name,
+        routes.Ratings.name,
       );
     },
     get RecognizeUnassigned(): boolean {

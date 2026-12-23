@@ -78,6 +78,7 @@ import { constants } from '@services/constants';
 import { API } from '@services/API';
 import { isAbortError, useAbort } from '@services/utils/abort-vue';
 import * as dav from '@services/dav';
+import { useRouteIs } from '@services/route-is';
 import * as utils from '@services/utils/common';
 
 import type { IExif, IImageInfo, IPhoto } from '@typings';
@@ -85,6 +86,7 @@ import type { IExif, IImageInfo, IPhoto } from '@typings';
 const modal = useTemplateRef('modal');
 const { show, close } = useModal(modal);
 const editDate = useTemplateRef<InstanceType<typeof EditDate>>('editDate');
+const routeIs = useRouteIs();
 const editTags = useTemplateRef<InstanceType<typeof EditTags>>('editTags');
 const editExif = useTemplateRef<InstanceType<typeof EditExif>>('editExif');
 const editLocation = useTemplateRef<InstanceType<typeof EditLocation>>('editLocation');
@@ -276,6 +278,8 @@ async function save() {
         // Update image size
         p.h = info.data?.h ?? p.h;
         p.w = info.data?.w ?? p.w;
+        // Form values are strings
+        if (raw.Rating !== undefined) p.rating = Number(raw.Rating);
 
         // If orientation was updated we need to change
         // the ETag so that the preview is updated.
@@ -320,7 +324,10 @@ async function save() {
   close();
 
   // Trigger a soft refresh
-  utils.bus.emit('memories:timeline:soft-refresh', null);
+  // The viewer refreshes ratings when closed
+  if (!routeIs.Ratings || !_m.viewer.isOpen) {
+    utils.bus.emit('memories:timeline:soft-refresh', null);
+  }
 }
 
 function filterValid(photosIn: IPhoto[]) {
