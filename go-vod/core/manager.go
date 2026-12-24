@@ -65,6 +65,8 @@ type Manager struct {
 	id string
 	// generation is the registry epoch; stale generations are dropped.
 	generation uint64
+	// Protected by Registry.mu; grants disappear with this manager.
+	playbackGrants map[[32]byte]time.Time
 	// idle reports expiry to the registry.
 	idle chan IdleEvent
 	// inactive counts ticks since any transcode (-1 once destroyed).

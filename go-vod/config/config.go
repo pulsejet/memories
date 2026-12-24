@@ -35,8 +35,10 @@ type Config struct {
 	StreamIdleTime  int `json:"streamIdleTime" validate:"gte=0"`
 	ManagerIdleTime int `json:"managerIdleTime" validate:"gte=0"`
 
-	Version        string `json:"-"`
-	VersionMonitor bool   `json:"-"`
+	Version              string `json:"-"`
+	VersionMonitor       bool   `json:"-"`
+	PlaybackPolicySocket string `json:"-"`
+	PlaybackControlKey   string `json:"-"`
 }
 
 // Bridge configures persistent PHP workers serving file reads.
@@ -138,6 +140,20 @@ func (c *Config) DescribeURL() string {
 }
 
 func (c *Config) AutoDetect() error {
+	if path := os.Getenv("GO_VOD_PLAYBACK_CONTROL_KEY_FILE"); path != "" {
+		c.PlaybackPolicySocket = os.Getenv("GO_VOD_PLAYBACK_POLICY_SOCKET")
+		if c.PlaybackPolicySocket == "" {
+			return fmt.Errorf("GO_VOD_PLAYBACK_POLICY_SOCKET is required for playback grants")
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read playback control key: %w", err)
+		}
+		c.PlaybackControlKey = strings.TrimSpace(string(raw))
+		if len(c.PlaybackControlKey) < 32 {
+			return fmt.Errorf("playback control key must contain at least 32 bytes")
+		}
+	}
 	// Detect general configuration
 	if err := c.loadEnv(map[string]any{
 		"NEXTCLOUD_HOST":           &c.NextcloudURL,
