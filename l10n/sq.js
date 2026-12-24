@@ -60,6 +60,7 @@ OC.L10N.register(
     "Newest first" : "Më i riu i pari",
     "Descending" : "Në zbritje",
     "Home" : "Kryefaqja",
+    "Upload files" : "Ngarko skedarë",
     "Upload failed" : "Ngarkimi dështoi",
     "Unsaved changes" : "Ndryshime të paruajtura",
     "File name" : "Emri i skedarit",
@@ -80,8 +81,10 @@ OC.L10N.register(
     "Bold" : "I theksuar",
     "Negative" : "Negative",
     "Not now" : "Jo tani",
+    "Shared by {user}" : "Ndarë nga {user}",
     "Setup" : "Rregullim",
     "Yes" : "Po",
+    "No" : "Jo",
     "Choose" : "Zgjidhni"
 },
 "nplurals=2; plural=(n != 1);");

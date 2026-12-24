@@ -289,6 +289,7 @@
     "Mark person in preview" : "Marcar persona en la vista previa",
     "Home" : "Inicio",
     "Share folder" : "Compartir carpeta",
+    "Upload files" : "Subir archivos",
     "Move left" : "Mover a la izquierda",
     "Move right" : "Mover a la derecha",
     "Upload failed" : "Falla en la carga",
@@ -303,6 +304,7 @@
     "Download {ext}" : "Descargar {ext}",
     "Slideshow" : "Presentación de Diapositivas",
     "Previous" : "Previo",
+    "Next" : "Siguiente",
     "Crop" : "Recortar",
     "Adjust" : "Ajustar",
     "Filters" : "Filtros",
@@ -354,6 +356,8 @@
     "Shared Folder" : "Carpeta Compartida",
     "Setup" : "Ajustes",
     "Memories has been updated to {version}. Reload to get the new version." : "Memories ha sido actualizado a {version}. Recarga para obtener la nueva versión.",
+    "Yes" : "Sí",
+    "No" : "No",
     "Choose" : "Seleccionar",
     "This action cannot be undone." : "Esta acción no se puede deshacer."
 },"pluralForm" :"nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"

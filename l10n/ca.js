@@ -35,6 +35,7 @@ OC.L10N.register(
     "Add to album" : "Afegeix a l'àlbum",
     "Restore" : "Restaura",
     "Delete permanently" : "Suprimir permanentment",
+    "_{n} selected_::_{n} selected_" : ["{n} seleccionat","{n} seleccionats"],
     "Cancel" : "Cancel·la",
     "General" : "General",
     "On This Day" : "Aquest mateix dia",

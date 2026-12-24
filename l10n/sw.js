@@ -14,6 +14,7 @@ OC.L10N.register(
     "Places" : "Maeneo",
     "Map" : "Ramani",
     "Tags" : "Maoni",
+    "Trash" : "Tupio",
     "Navigation" : "Uendeshaji",
     "Settings" : "Mipangilio",
     "Reload" : "Pakia upya",

@@ -42,6 +42,7 @@ OC.L10N.register(
     "Month" : "Mes",
     "Day" : "Día",
     "Hour" : "Hora",
+    "Title" : "Título",
     "Description" : "Descripción",
     "Label" : "Etiqueta",
     "Copyright" : "Derechos de autor",
@@ -85,6 +86,7 @@ OC.L10N.register(
     "No items" : "No hay elementos",
     "Setup" : "Ajustes",
     "Yes" : "Sí",
+    "No" : "No",
     "Choose" : "Elige"
 },
 "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");
