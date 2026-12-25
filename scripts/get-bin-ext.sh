@@ -73,6 +73,12 @@ rm -f vips-x64.tar.gz vips-arm64.tar.gz
 # Mark all binaries as executable.
 chmod 755 exiftool/exiftool eperl-* go-vod-* vips-*
 
+# GitHub regenerates tag archives, so hash the extracted tree instead of the zip.
+find exiftool ! -type d -exec sha256sum {} + | LC_ALL=C sort > exiftool.tree
+
+# Verify integrity of all binaries.
+sha256sum -c "$SCRIPT_PATH/bin-ext.sha256"
+
 # Check the version of go-vod is correct internally
 if [ "$(./go-vod-$(arch) -version)" != "go-vod $GOVOD_VER" ]; then
     echo "[BUG] go-vod binary version mismatch"
@@ -85,11 +91,5 @@ if [ "$(./vips-$(arch) --version)" != "$VIPS_UPSTREAM" ]; then
     echo "[BUG] vips binary version mismatch"
     exit 1
 fi
-
-# GitHub regenerates tag archives, so hash the extracted tree instead of the zip.
-find exiftool ! -type d -exec sha256sum {} + | LC_ALL=C sort > exiftool.tree
-
-# Verify integrity of all binaries.
-sha256sum -c "$SCRIPT_PATH/bin-ext.sha256"
 
 cd ..
