@@ -143,6 +143,11 @@ import { cacheData, getCachedData } from '@services/cache';
 import { routerStatePath, useRouteState, disableRouterStatePersistence } from '@services/route-state';
 import { routes } from '@services/router';
 import { RenewingTimeout } from '@services/utils/renewing-timeout';
+import {
+  getTimelineRowGeometry,
+  hasElementHeightLimit,
+  MAX_SAFE_TIMELINE_HEIGHT,
+} from '@services/utils/timeline-geometry';
 import { constants, convertFlags, copyPhotoFlags } from '@services/constants';
 import { t } from '@services/l10n';
 import * as dav from '@services/dav';
@@ -156,8 +161,6 @@ import type { RouteLocationNormalized } from 'vue-router';
 import type { IDay, IHeadRow, IPhoto, IPhotoRow, IRecyclerState, IRow } from '@typings';
 
 const SCROLL_LOAD_DELAY = 400; // Delay in loading data when scrolling
-const DESKTOP_ROW_HEIGHT = 200; // Height of row on desktop
-const MOBILE_ROW_HEIGHT = 120; // Approx row height on mobile
 const ROW_NUM_LPAD = 16; // Number of rows to load before and after viewport
 
 defineOptions({
@@ -211,6 +214,8 @@ let containerSize: [number, number] = [0, 0];
 let rowHeight = 100;
 /** Computed row width */
 let rowWidth = 100;
+/** Whether row density was increased for browser element height limits */
+let timelineHeightLimited = false;
 /** Height of the recycler before slot */
 const beforeHeight = ref(0);
 /** Current scroll position for batching processDay */
@@ -620,6 +625,19 @@ function handleResizeWithDelay() {
   resizeTimer.set(() => recomputeSizes(true), 100);
 }
 
+function updateRowGeometry(days: readonly { count: number }[]) {
+  const geometry = getTimelineRowGeometry({
+    rowWidth,
+    mobile: isMobileLayout(),
+    squareThumbs: config.square_thumbs,
+    days,
+    maxHeight: hasElementHeightLimit() ? MAX_SAFE_TIMELINE_HEIGHT : Number.POSITIVE_INFINITY,
+  });
+  numCols = geometry.numCols;
+  rowHeight = geometry.rowHeight;
+  timelineHeightLimited = geometry.limited;
+}
+
 /**
  * Recompute static sizes of containers
  * @param load Whether to load or reflow visible days after recalculating layout
@@ -662,21 +680,7 @@ function recomputeSizes(load: boolean) {
     return;
   }
 
-  if (isMobileLayout()) {
-    // Mobile
-    numCols = Math.max(3, Math.floor(rowWidth / MOBILE_ROW_HEIGHT));
-    rowHeight = Math.floor(rowWidth / numCols);
-  } else {
-    // Desktop
-    if (config.square_thumbs) {
-      numCols = Math.max(3, Math.floor(rowWidth / DESKTOP_ROW_HEIGHT));
-      rowHeight = Math.floor(rowWidth / numCols);
-    } else {
-      // As a heuristic, assume all images are 4:3 landscape
-      rowHeight = DESKTOP_ROW_HEIGHT;
-      numCols = Math.ceil(rowWidth / ((rowHeight * 4) / 3));
-    }
-  }
+  updateRowGeometry([...heads.value.values()].map((head) => head.day));
 
   // Reflow if there are elements (this isn't an init call)
   // An init call reaches here when the top matter size changes
@@ -1069,6 +1073,8 @@ async function fetchDays({
 async function processDays(data: IDay[], cache: boolean, signal?: AbortSignal) {
   if (!data) return;
   signal?.throwIfAborted();
+
+  updateRowGeometry(data);
 
   const newList: IRow[] = [];
   const newHeads: Map<number, IHeadRow> = new Map();
@@ -1580,7 +1586,7 @@ function processDay(dayId: number, data: IPhoto[]) {
       rowHeight: rowHeight,
       squareMode: squareMode,
       numCols: numCols,
-      allowBreakout: windowDims.width <= 600 && !config.square_thumbs && !routeIs.Trash,
+      allowBreakout: windowDims.width <= 600 && !config.square_thumbs && !routeIs.Trash && !timelineHeightLimited,
       seed: dayId,
     },
   );
