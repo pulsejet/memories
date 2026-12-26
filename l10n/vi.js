@@ -90,6 +90,7 @@ OC.L10N.register(
     "Bold" : "Đậm",
     "Negative" : "Tiêu cực",
     "Free" : "Rãnh",
+    "Shared by {user}" : "Được chia sẻ bởi {user}",
     "Setup" : "Cài đặt",
     "Yes" : "Có",
     "No" : "Không",

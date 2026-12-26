@@ -74,6 +74,7 @@ OC.L10N.register(
     "Failed to delete {name}." : "No s'ha pogut suprimir {name}.",
     "Save" : "Desa",
     "Create album" : "Crea l'àlbum",
+    "Album name" : "Nom de l'àlbum",
     "Location" : "Ubicació",
     "Go back to the previous view." : "Torneu a la visualització anterior.",
     "Back" : "Torna",

@@ -394,7 +394,7 @@
     "Failed to move {name}." : "移動 {name} 失敗。",
     "Too many failures, aborting" : "失敗次數過多，中止",
     "Error while moving {basename}" : "移動 {basename} 時發生錯誤",
-    "Merge {name} with person" : "將  {name} 與人合併",
+    "Merge {name} with person" : "將 {name} 與人合併",
     "Move the selected photos to {target}?" : "移動選定的照片到 {target}？",
     "Move" : "移動",
     "An error occurred while moving photos from {name}." : "從 {name} 移動照片時發生錯誤。",

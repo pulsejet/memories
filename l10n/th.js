@@ -46,6 +46,7 @@ OC.L10N.register(
     "Year" : "ปี",
     "Month" : "เดือน",
     "Day" : "วัน",
+    "Title" : "หัวข้อ",
     "Description" : "คำอธิบาย",
     "Copyright" : "ลิขสิทธิ์",
     "Empty" : "ว่างเปล่า",

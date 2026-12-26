@@ -99,6 +99,7 @@ OC.L10N.register(
     "Saving …" : "מתבצעת שמירה…",
     "Download {ext}" : "הורדת {ext}",
     "Previous" : "הקודם",
+    "Next" : "הבא",
     "Filters" : "מסננים",
     "Options" : "אפשרויות",
     "Flip H" : "היפוך אופקי",
@@ -127,6 +128,8 @@ OC.L10N.register(
     "Not now" : "לא כעת",
     "Shared by {user}" : "שותפה על ידי {user}",
     "Setup" : "הגדרות",
+    "Yes" : "כן",
+    "No" : "לא",
     "Choose" : "בחר"
 },
 "nplurals=3; plural=(n == 1 && n % 1 == 0) ? 0 : (n == 2 && n % 1 == 0) ? 1: 2;");
