@@ -57,6 +57,7 @@ OC.L10N.register(
     "Color" : "Liv",
     "Play" : "C'hoari",
     "Pause" : "Ehanañ",
+    "Normal" : "Normal",
     "Mute" : "Mut",
     "None" : "Hini ebet",
     "Free" : "Digoust",

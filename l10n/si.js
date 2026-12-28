@@ -17,8 +17,10 @@ OC.L10N.register(
     "Account" : "ගිණුම",
     "Info" : "තොරතුරු",
     "Close" : "වසන්න",
+    "Continue" : "Continue",
     "Search" : "සොයන්න",
     "Upload" : "උඩුගත",
+    "Copy public link" : "Copy public link",
     "Save" : "සුරකින්න",
     "Location" : "ස්ථානය",
     "Back" : "ආපසු",
@@ -38,6 +40,7 @@ OC.L10N.register(
     "Upload files" : "ගොනු උඩුගත කරන්න",
     "File name" : "ගොනුවේ නම",
     "Previous" : "පෙර",
+    "Normal" : "Normal",
     "No" : "නැහැ",
     "Choose" : "තෝරන්න"
 },

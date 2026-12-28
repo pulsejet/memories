@@ -148,6 +148,7 @@ OC.L10N.register(
     "Fullscreen" : "Pilnekrāna",
     "Pause" : "Pauzēt",
     "Auto" : "Automātiski",
+    "Normal" : "Normal",
     "Speed" : "Ātrums",
     "Synchronizing local files ({n} done)." : "Vienādo vietējās datnes ({n} pabeigtas).",
     "Finish" : "Pabeigt",

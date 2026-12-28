@@ -46,6 +46,7 @@ OC.L10N.register(
     "Search" : "Nadi",
     "Upload" : "Sili",
     "Public link" : "Aseɣwen azayaz",
+    "Copy public link" : "Copy public link",
     "New album" : "Album amaynut",
     "Save" : "Sekles",
     "Album name" : "Isem n walbum",

@@ -30,6 +30,7 @@ OC.L10N.register(
     "Shared" : "გაზიარებული",
     "Search" : "ძიება",
     "Upload" : "ატვირთვა",
+    "Copy public link" : "Copy public link",
     "Save" : "შენახვა",
     "Location" : "ადგილმდებარეობა",
     "Back" : "უკან",

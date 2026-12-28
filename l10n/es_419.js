@@ -31,6 +31,7 @@ OC.L10N.register(
     "Shared" : "Compartido",
     "Search" : "Buscar",
     "Upload" : "Cargar",
+    "Copy public link" : "Copy public link",
     "Save" : "Guardar",
     "Location" : "Ubicación",
     "Back" : "Atrás",

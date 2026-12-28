@@ -30,6 +30,7 @@ OC.L10N.register(
     "Search" : "Buscar",
     "Upload" : "Cargar",
     "Public link" : "Liga pública",
+    "Copy public link" : "Copy public link",
     "Save" : "Guardar",
     "Location" : "Ubicación",
     "Back" : "Atrás",

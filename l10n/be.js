@@ -145,6 +145,7 @@ OC.L10N.register(
     "Color" : "Колер",
     "Play" : "Прайграць",
     "Pause" : "Прыпыніць",
+    "Normal" : "Normal",
     "Mute" : "Адключыць гук",
     "Volume" : "Гучнасць",
     "Brightness" : "Яркасць",

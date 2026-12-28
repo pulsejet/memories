@@ -23,6 +23,7 @@ OC.L10N.register(
     "Info" : "Info",
     "Close" : "Cau",
     "Unknown" : "Anhysbys",
+    "Continue" : "Continue",
     "Shared" : "Rhannwyd",
     "Search" : "Chwilio",
     "Upload" : "Llwytho i fyny",

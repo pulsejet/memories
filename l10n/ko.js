@@ -445,6 +445,7 @@ OC.L10N.register(
     "Fullscreen" : "전체 화면",
     "Pause" : "일시 정지",
     "Auto" : "자동",
+    "Normal" : "Normal",
     "Speed" : "속도",
     "Mute" : "음소거",
     "Volume" : "볼륨",

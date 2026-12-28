@@ -33,6 +33,7 @@ OC.L10N.register(
     "Shared" : "Ndarë",
     "Search" : "Kërko",
     "Upload" : "Ngarkoni",
+    "Copy public link" : "Copy public link",
     "Save" : "Ruaj",
     "Location" : "Vendndodhje",
     "Back" : "Prapa",

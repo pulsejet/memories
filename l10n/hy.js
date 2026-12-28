@@ -19,6 +19,7 @@ OC.L10N.register(
     "Shared" : "Տարածած",
     "Search" : "Search",
     "Upload" : "Բեռնել",
+    "Copy public link" : "Copy public link",
     "Save" : "Պահպանել",
     "Location" : "Տեղակայություն",
     "Month" : "Ամիս",
@@ -34,6 +35,7 @@ OC.L10N.register(
     "Download {ext}" : "Ներբեռնել {ext}",
     "Previous" : "Նախորդ",
     "Play" : "Նվագարկել",
+    "Normal" : "Normal",
     "Yes" : "Այո",
     "No" : "Ոչ",
     "Choose" : "Ընտրել"

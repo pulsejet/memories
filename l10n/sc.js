@@ -96,6 +96,7 @@ OC.L10N.register(
     "Fullscreen" : "Totu ischermu",
     "Pause" : "Pàusa",
     "Auto" : "Auto",
+    "Normal" : "Normal",
     "Speed" : "Lestresa",
     "Mute" : "Tira s'àudiu",
     "Volume" : "Volùmene",
