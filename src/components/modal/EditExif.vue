@@ -4,7 +4,15 @@
       <label :for="`exif-field-${field.field}`">
         {{ label(field) }}
       </label>
+      <RatingStars
+        v-if="field.field === 'Rating'"
+        class="field"
+        :rating="Number(exif.Rating)"
+        :disabled="disabled"
+        @update:rating="setRating"
+      />
       <NcTextField
+        v-else
         class="field"
         :id="`exif-field-${field.field}`"
         :disabled="disabled"
@@ -25,6 +33,7 @@
 import { ref, onMounted } from 'vue';
 
 import NcTextField from '@nextcloud/vue/components/NcTextField';
+import RatingStars from '@components/RatingStars.vue';
 
 import { t } from '@services/l10n';
 
@@ -55,6 +64,10 @@ const fields = ref([
   {
     field: 'Description',
     label: t('memories', 'Description'),
+  },
+  {
+    field: 'Rating',
+    label: t('memories', 'Rating'),
   },
   {
     field: 'Label',
@@ -96,6 +109,11 @@ function result() {
     }
   }
   return diff;
+}
+
+function setRating(rating: number) {
+  exif.value!.Rating = String(rating);
+  dirty.value.Rating = true;
 }
 
 function label(field: IField) {
