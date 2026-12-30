@@ -15,6 +15,7 @@ export const constants = Object.freeze({
 
   FACE_NULL: 'NULL',
   PLACES_NULL: 'NULL',
+  RATINGS_NULL: 'NULL',
 
   MIME_RAW: 'image/x-dcraw',
   FORBIDDEN_EDIT_MIMES: ['image/bmp', 'video/MP2T'], // Exif.php

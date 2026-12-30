@@ -8,6 +8,7 @@ export const clusterIs = {
   album: (cluster: ICluster): cluster is IAlbum => cluster.cluster_type === 'albums',
   place: (cluster: ICluster): cluster is IPlace => cluster.cluster_type === 'places',
   tag: (cluster: ICluster): cluster is ITag => cluster.cluster_type === 'tags',
+  rating: (cluster: ICluster): boolean => cluster.cluster_type === 'ratings',
   recognize: (cluster: ICluster): cluster is IFace => cluster.cluster_type === 'recognize',
   facerecognition: (cluster: ICluster): cluster is IFace => cluster.cluster_type === 'facerecognition',
   face: (cluster: ICluster): cluster is IFace =>
@@ -87,6 +88,10 @@ export function getClusterLinkTarget(cluster: ICluster) {
 
   if (clusterIs.tag(cluster)) {
     return { name: routes.Tags.name, params: { name: cluster.name } };
+  }
+
+  if (clusterIs.rating(cluster)) {
+    return { name: routes.Ratings.name, params: { name: cluster.name } };
   }
 
   return {};

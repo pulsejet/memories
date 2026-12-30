@@ -105,4 +105,16 @@ final class ExifHelpersTest extends TestCase
         self::assertSame(Exif::PANO_NONE, $this->exif->getPanoType([], 4000, 3000));
         self::assertSame(Exif::PANO_NONE, $this->exif->getPanoType([], 0, 0));
     }
+
+    public function testGetRating(): void
+    {
+        self::assertSame(4, $this->exif->getRating(['Rating' => 4]));
+        self::assertSame(5, $this->exif->getRating(['Rating' => '5']));
+        self::assertSame(0, $this->exif->getRating([]));
+        self::assertSame(0, $this->exif->getRating(['Rating' => 0]));
+        self::assertSame(0, $this->exif->getRating(['Rating' => -1])); // rejected
+        self::assertSame(0, $this->exif->getRating(['Rating' => 99]));
+        self::assertSame(0, $this->exif->getRating(['Rating' => ''])); // XMP-iptcExt
+        self::assertSame(0, $this->exif->getRating(['Rating' => [['RatingValue' => '12']]]));
+    }
 }

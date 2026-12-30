@@ -39,6 +39,7 @@ final class Manager
         AlbumsBackend::CLUSTER_TYPE => AlbumsBackend::class,
         TagsBackend::CLUSTER_TYPE => TagsBackend::class,
         PlacesBackend::CLUSTER_TYPE => PlacesBackend::class,
+        RatingsBackend::CLUSTER_TYPE => RatingsBackend::class,
         RecognizeBackend::CLUSTER_TYPE => RecognizeBackend::class,
         FaceRecognitionBackend::CLUSTER_TYPE => FaceRecognitionBackend::class,
     ];

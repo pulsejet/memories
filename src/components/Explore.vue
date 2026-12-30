@@ -60,6 +60,7 @@ import ExploreButton from '@components/ExploreButton.vue';
 
 import FolderIcon from 'vue-material-design-icons/Folder.vue';
 import StarIcon from 'vue-material-design-icons/Star.vue';
+import RatingsIcon from 'vue-material-design-icons/StarHalfFull.vue';
 import VideoIcon from 'vue-material-design-icons/PlayCircle.vue';
 import PanoramaIcon from 'vue-material-design-icons/PanoramaVariant.vue';
 import ArchiveIcon from 'vue-material-design-icons/PackageDown.vue';
@@ -118,6 +119,11 @@ const categories = ref([
     name: t('memories', 'Favorites'),
     icon: markRaw(StarIcon),
     link: '/favorites',
+  },
+  {
+    name: t('memories', 'Ratings'),
+    icon: markRaw(RatingsIcon),
+    link: '/ratings',
   },
   {
     name: t('memories', 'Videos'),

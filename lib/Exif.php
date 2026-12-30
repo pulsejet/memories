@@ -334,6 +334,18 @@ final class Exif
     }
 
     /**
+     * Get star rating from Exif data (1-5), or 0 if unrated.
+     *
+     * @param array<string, mixed> $exif
+     */
+    public function getRating(array $exif): int
+    {
+        $rating = filter_var($exif['Rating'] ?? 0, FILTER_VALIDATE_INT) ?: 0;
+
+        return $rating >= 1 && $rating <= 5 ? $rating : 0;
+    }
+
+    /**
      * Get the Basename approximate Unique ID (BUID) from parameters.
      *
      * @param string $basename      the basename of the file

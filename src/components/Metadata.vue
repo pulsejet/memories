@@ -5,6 +5,14 @@
       <div class="description" v-if="description">{{ description }}</div>
     </div>
 
+    <RatingStars
+      v-if="canEdit || rating"
+      class="rating"
+      :rating="rating"
+      :disabled="!canEdit || saving"
+      @update:rating="setRating"
+    />
+
     <div v-if="isShared" class="shared-by">
       <div class="section-title">{{ t('memories', 'Shared By') }}</div>
       <div class="top-field">
@@ -90,6 +98,7 @@ import { useRouteIs } from '@services/route-is';
 
 import Cluster from '@components/frame/Cluster.vue';
 import AlbumsList from '@components/modal/AlbumsList.vue';
+import RatingStars from '@components/RatingStars.vue';
 import XLoadingIcon from '@components/XLoadingIcon.vue';
 const MapStandalone = defineAsyncComponent(() => import('@components/MapStandalone.vue'));
 
@@ -135,6 +144,7 @@ const routeIs = useRouteIs();
 const exif = ref({} as IExif);
 const baseInfo = ref({} as IImageInfo);
 const error = ref(false);
+const saving = ref(false);
 
 const loading = ref(0);
 const abort = useAbort();
@@ -147,6 +157,9 @@ const title = computed(() => exif.value.Title || null);
 
 /** Description EXIF value */
 const description = computed(() => exif.value.Description || null);
+
+/** Star rating, 0 if unrated */
+const rating = computed(() => Number(exif.value.Rating) || 0);
 
 /** Date taken info */
 const dateOriginal = computed(() => {
@@ -473,6 +486,16 @@ function editGeo() {
   _m.modals.editMetadata([_m.viewer.currentPhoto!], [4]);
 }
 
+/** Save the star rating to the file */
+async function setRating(value: number) {
+  try {
+    saving.value = true;
+    await dav.setRating(baseInfo.value, value, _m.viewer.currentPhoto);
+  } finally {
+    saving.value = false;
+  }
+}
+
 /** Refresh when the current file changes on disk */
 function handleFileUpdated({ fileid: updated }: utils.BusEvent['files:file:updated']) {
   if (updated && fileid.value === updated) {
@@ -527,6 +550,10 @@ a {
       text-underline-offset: 4px;
     }
   }
+}
+
+.rating {
+  padding: 4px;
 }
 
 .shared-by {

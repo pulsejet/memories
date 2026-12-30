@@ -49,6 +49,8 @@ const currentmatter = computed(() => {
       return markRaw(PlacesTopMatter);
     case routes.TagsList.name:
     case routes.Tags.name:
+    case routes.RatingsList.name:
+    case routes.Ratings.name:
       return markRaw(ClusterTopMatter);
     case routes.Trash.name:
       return markRaw(TrashTopMatter);

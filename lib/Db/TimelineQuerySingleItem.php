@@ -23,6 +23,7 @@ trait TimelineQuerySingleItem
             ->selectAlias('m.liveid', 'liveid')
             ->selectAlias('m.isvideo', 'isvideo')
             ->selectAlias('m.pano', 'pano')
+            ->selectAlias('m.rating', 'rating')
             ->selectAlias('m.video_duration', 'video_duration')
             ->selectAlias('f.etag', 'etag')
             ->selectAlias('m.indexed_at', 'indexed_at')

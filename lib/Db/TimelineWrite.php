@@ -137,6 +137,9 @@ final class TimelineWrite
         // Check if the image is a panorama
         $pano = $this->exif->getPanoType($exif, $w, $h);
 
+        // Get star rating
+        $rating = $this->exif->getRating($exif);
+
         // Get live photo ID of video part
         $liveid = $this->livePhoto->getLivePhotoId($file, $exif);
 
@@ -164,6 +167,7 @@ final class TimelineWrite
             'w' => $query->createNamedParameter($w, IQueryBuilder::PARAM_INT),
             'h' => $query->createNamedParameter($h, IQueryBuilder::PARAM_INT),
             'pano' => $query->createNamedParameter($pano, IQueryBuilder::PARAM_INT),
+            'rating' => $query->createNamedParameter($rating, IQueryBuilder::PARAM_INT),
             'exif' => $query->createNamedParameter($exifJson, IQueryBuilder::PARAM_STR),
             'liveid' => $query->createNamedParameter($liveid, IQueryBuilder::PARAM_STR),
             'lat' => $query->createNamedParameter($lat, IQueryBuilder::PARAM_STR),

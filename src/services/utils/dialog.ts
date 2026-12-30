@@ -213,6 +213,12 @@ export const dialogs = {
       message: t('memories', 'This will not delete your original files.'),
     }),
 
+  removeRating: () =>
+    confirmDestructive({
+      title: t('memories', 'Remove rating?'),
+      message: t('memories', 'The star rating will be removed from the file.'),
+    }),
+
   downloadItems: (count: number) =>
     confirmDestructive({
       title: t('memories', 'Download'),

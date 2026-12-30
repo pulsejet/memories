@@ -66,6 +66,8 @@ declare module '@typings' {
     liveid?: string;
     /** Panorama type (see Exif::PANO_*) */
     pano?: number;
+    /** Star rating (1-5), absent if unrated */
+    rating?: number;
     /** File owner display name */
     shared_by?: string;
     /** File size in bytes */
@@ -172,6 +174,7 @@ declare module '@typings' {
 
     Title?: string;
     Description?: string;
+    Rating?: number;
     Make?: string;
     Model?: string;
 

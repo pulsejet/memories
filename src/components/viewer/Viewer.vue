@@ -80,6 +80,7 @@
           {{ currentPhoto.imageInfo.exif.Description }}
         </div>
         <ViewerDateAddress :photo="currentPhoto" :two-lines="false" />
+        <RatingBadge v-if="currentPhoto?.rating" class="rating" :rating="currentPhoto.rating" :size="20" />
       </div>
 
       <MobileBottomBar v-if="photoswipe && bottomActions.length" class="viewer-mobile-actions" dark>
@@ -141,6 +142,7 @@ import ViewerDateAddress from './ViewerDateAddress.vue';
 import ViewerBottomSheet from './ViewerBottomSheet.vue';
 import ViewerSheetGestures from './ViewerSheetGestures.vue';
 import MobileBottomBar from '@components/MobileBottomBar.vue';
+import RatingBadge from '@components/RatingBadge.vue';
 import XLoadingIcon from '@components/XLoadingIcon.vue';
 import * as ximg from '@components/frame/XImgCache';
 
@@ -255,6 +257,12 @@ const sidebarAbort = useAbort();
 
 /** Photo keys for which an imageInfo request is currently ongoing */
 const imageInfoLoading = new Set<string>();
+
+/** File IDs for which a rating change is currently ongoing */
+const ratingUpdating = new Set<number>();
+
+/** Refresh the timeline on close; doing it earlier would shift the open list */
+let refreshOnClose = false;
 
 /** Tap-to-click patch handlers for viewer chrome buttons */
 const tapPatch = markRaw(
@@ -622,6 +630,8 @@ function updateTitle(photo: IPhoto | undefined) {
 
 /** Event on file changed */
 function handleFileUpdated({ fileid }: { fileid: number }) {
+  refreshOnClose ||= isOpen.value && routeIs.Ratings;
+
   const photo = currentPhoto.value;
   const isvideo = (photo?.flag ?? 0) & constants.FLAG_IS_VIDEO;
   if (photo?.fileid === fileid && !isvideo) {
@@ -839,6 +849,11 @@ async function createBase(args: PhotoSwipeOptions) {
     showNewFile = () => {};
     clearTimeout(slideshowTimer.value);
     slideshowTimer.value = 0;
+
+    if (refreshOnClose) {
+      refreshOnClose = false;
+      utils.bus.emit('memories:timeline:soft-refresh', null);
+    }
   });
 
   // Update vue route for deep linking
@@ -1387,6 +1402,12 @@ function keydown(e: KeyboardEvent) {
   if (e.key === 'S' && e.shiftKey && actions.value.find((a) => a.id === 'favorite')?.if) {
     favoriteCurrent();
   }
+
+  // Some layouts (e.g. AZERTY) need shift for digits, so match the physical key too
+  const digit = /^\d$/.test(e.key) ? e.key : e.code.match(/^Digit(\d)$/)?.[1];
+  if (digit && Number(digit) <= 5 && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    rateCurrent(Number(digit));
+  }
 }
 
 /** Delete this photo and refresh */
@@ -1469,6 +1490,24 @@ async function favoriteCurrent() {
     }
   } finally {
     updateLoading(-1);
+  }
+}
+
+/** Rate the current photo, 0 to clear the rating */
+async function rateCurrent(rating: number) {
+  const photo = currentPhoto.value;
+  if (!photo?.imageInfo || !canEdit.value || routeIs.Public || isLocal.value) return;
+  if (rating === (photo.rating ?? 0) || ratingUpdating.has(photo.fileid)) return;
+
+  ratingUpdating.add(photo.fileid);
+  try {
+    if (!rating && !(await utils.dialogs.removeRating())) return;
+
+    updateLoading(1);
+    await dav.setRating(photo.imageInfo, rating, photo).finally(() => updateLoading(-1));
+    photoswipe.value?.element?.classList.add('pswp--ui-visible');
+  } finally {
+    ratingUpdating.delete(photo.fileid);
   }
 }
 
@@ -1811,6 +1850,15 @@ function updateAlbums() {
       font-size: 0.9em;
       word-break: break-word;
       line-height: 1.2em;
+    }
+  }
+
+  .rating {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    @media (max-width: 768px) {
+      display: none; // shown below the date
     }
   }
 

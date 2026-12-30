@@ -133,6 +133,20 @@ export const routes = {
     props: (route: RouteLocationNormalized) => ({ rootTitle: t('memories', 'Tags') }),
   },
 
+  RatingsList: {
+    path: '/ratings',
+    component: () => import('@components/ClusterView.vue'),
+    name: 'ratings-list',
+    props: (route: RouteLocationNormalized) => ({ rootTitle: t('memories', 'Ratings') }),
+  },
+
+  Ratings: {
+    path: '/ratings/:name([0-5])',
+    component: () => import('@components/Timeline.vue'),
+    name: 'ratings',
+    props: (route: RouteLocationNormalized) => ({ rootTitle: t('memories', 'Ratings') }),
+  },
+
   FolderShare: {
     path: '/s/:token/:path(.*)*',
     component: () => import('@components/Timeline.vue'),

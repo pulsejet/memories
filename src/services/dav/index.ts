@@ -9,5 +9,6 @@ export * from './onthisday';
 export * from './tags';
 export * from './other';
 export * from './places';
+export * from './ratings';
 export * from './single-item';
 export * from './trashbin';

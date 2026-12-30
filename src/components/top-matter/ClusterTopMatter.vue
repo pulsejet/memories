@@ -38,6 +38,8 @@ const name = computed((): string | null => {
   switch (route.name) {
     case routes.Tags.name:
       return t('recognize', route.params.name?.toString());
+    case routes.Ratings.name:
+      return strings.ratingName(route.params.name?.toString());
     default:
       return null;
   }

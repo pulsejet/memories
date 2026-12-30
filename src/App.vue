@@ -165,6 +165,7 @@ import CalendarIcon from 'vue-material-design-icons/Calendar.vue';
 import PeopleIcon from 'vue-material-design-icons/AccountBoxMultiple.vue';
 import MarkerIcon from 'vue-material-design-icons/MapMarker.vue';
 import TagsIcon from 'vue-material-design-icons/Tag.vue';
+import RatingsIcon from 'vue-material-design-icons/StarHalfFull.vue';
 import MapIcon from 'vue-material-design-icons/Map.vue';
 import CogIcon from 'vue-material-design-icons/Cog.vue';
 import SearchIcon from 'vue-material-design-icons/Magnify.vue';
@@ -322,6 +323,8 @@ function isNavActive(name: string): boolean {
       return routeIs.Places;
     case 'tags-list':
       return routeIs.Tags;
+    case 'ratings-list':
+      return routeIs.Ratings;
     default:
       return route.name === name;
   }
@@ -376,6 +379,11 @@ function refreshNav() {
       name: 'thisday',
       icon: markRaw(CalendarIcon),
       title: t('memories', 'On this day'),
+    },
+    {
+      name: 'ratings-list',
+      icon: markRaw(RatingsIcon),
+      title: t('memories', 'Ratings'),
     },
     {
       name: 'places-list',

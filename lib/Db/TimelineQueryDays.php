@@ -113,6 +113,7 @@ trait TimelineQueryDays
             ->selectAlias('m.liveid', 'liveid')
             ->selectAlias('m.isvideo', 'isvideo')
             ->selectAlias('m.pano', 'pano')
+            ->selectAlias('m.rating', 'rating')
             ->selectAlias('m.video_duration', 'video_duration')
             ->selectAlias('f.etag', 'etag')
             ->selectAlias('m.indexed_at', 'indexed_at')
@@ -313,6 +314,7 @@ trait TimelineQueryDays
         $row['w'] = (int) $row['w'];
         $row['h'] = (int) $row['h'];
         $row['pano'] = (int) ($row['pano'] ?? 0);
+        $row['rating'] = (int) $row['rating'];
         $row['size'] = (int) $row['size'];
         $row['indexed_at'] = (int) $row['indexed_at'];
 
@@ -325,6 +327,9 @@ trait TimelineQueryDays
         }
         if (!$row['pano']) {
             unset($row['pano']);
+        }
+        if (!$row['rating'] || !$this->util->isLoggedIn()) {
+            unset($row['rating']);
         }
 
         // Favorite field, may not be present
