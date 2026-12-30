@@ -17,6 +17,7 @@ export type ISystemConfig = {
   'memories.viewer.video.autoplay': IConfig['video_autoplay'];
 
   'memories.vod.disable': boolean;
+  'memories.vod.playback.enabled': boolean;
   'memories.vod.ffmpeg': string;
   'memories.vod.ffprobe': string;
   'memories.vod.path': string;

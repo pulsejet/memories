@@ -82,3 +82,17 @@ clean-dev:
 	rm -rf node_modules
 
 .PHONY: init dev-setup clean clean-dev
+
+# Isolated playback qualification. Supply the application assets and images
+# used by the instance being qualified.
+PLAYBACK_SCRATCH ?= $(CURDIR)/.cache/playback
+PLAYBACK_PG_IMAGE ?= postgres:15-alpine
+
+.PHONY: playback-team-session-check playback-bridge-check
+playback-bridge-check: PLAYBACK_BRIDGE_ARGS = --bridge --bridge-smoke
+playback-bridge-check: playback-team-session-check
+playback-team-session-check:
+	@test -n "$(PLAYBACK_APP)" && test -n "$(PLAYBACK_TEAM_APP)" && test -n "$(PLAYBACK_NC_IMAGE)" && test -n "$(PLAYBACK_WEB_IMAGE)" && test -n "$(PLAYBACK_VOD_IMAGE)" || { echo 'Set PLAYBACK_APP, PLAYBACK_TEAM_APP, PLAYBACK_NC_IMAGE, PLAYBACK_WEB_IMAGE and PLAYBACK_VOD_IMAGE'; exit 1; }
+	install -d -m 700 "$(PLAYBACK_SCRATCH)/tmp" "$(PLAYBACK_SCRATCH)/gocache" "$(PLAYBACK_SCRATCH)/modules"
+	cd go-vod && TMPDIR="$(PLAYBACK_SCRATCH)/tmp" GOCACHE="$(PLAYBACK_SCRATCH)/gocache" GOMODCACHE="$(PLAYBACK_SCRATCH)/modules" go build -p 2 -o "$(PLAYBACK_SCRATCH)/go-vod-candidate" .
+	scripts/check-playback-access --app "$(PLAYBACK_APP)" --nc-image "$(PLAYBACK_NC_IMAGE)" --vod-image "$(PLAYBACK_VOD_IMAGE)" --scratch "$(PLAYBACK_SCRATCH)" --vod-binary "$(PLAYBACK_SCRATCH)/go-vod-candidate" --check-grant-api --integration-web-image "$(PLAYBACK_WEB_IMAGE)" --teamfolders-app "$(PLAYBACK_TEAM_APP)" --teamfolders-policy --postgres-image "$(PLAYBACK_PG_IMAGE)" $(PLAYBACK_BRIDGE_ARGS)
