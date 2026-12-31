@@ -99,5 +99,10 @@ jobs:
       - name: Run vue-tsc
         run: make js-lint
 
+      - name: Run photo search tests
+        run: |
+          npx --no-install tsx tests/Frontend/people-search.test.ts
+          npx --no-install tsx tests/Frontend/photo-search.test.ts
+
       - name: Run Prettier
         run: make js-format-check
