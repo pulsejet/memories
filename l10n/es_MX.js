@@ -100,6 +100,7 @@ OC.L10N.register(
     "Remove" : "Borrar",
     "Refresh" : "Actualizar",
     "OK" : "OK",
+    "Add tags" : "Añadir etiquetas",
     "Oldest first" : "Más antiguo primero",
     "Ascending" : "Ascendente",
     "Newest first" : "Más reciente primero",

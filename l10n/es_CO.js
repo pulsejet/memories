@@ -54,6 +54,7 @@ OC.L10N.register(
     "Share link" : "Compartir enlace",
     "Refresh" : "Actualizar",
     "OK" : "OK",
+    "Add tags" : "Añadir etiquetas",
     "Oldest first" : "Más antiguo primero",
     "Newest first" : "Más reciente primero",
     "Home" : "Inicio",

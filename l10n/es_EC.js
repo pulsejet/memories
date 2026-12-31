@@ -269,6 +269,7 @@ OC.L10N.register(
     "Public Link" : "Enlace Público",
     "Share an external Nextcloud link" : "Compartir un enlace externo de Nextcloud",
     "Failed to upload {file}" : "Error al subir {file}",
+    "Add tags" : "Añadir etiquetas",
     "Creation date" : "Fecha de creación",
     "Oldest first" : "Más antiguo primero",
     "Newest first" : "Más reciente primero",
