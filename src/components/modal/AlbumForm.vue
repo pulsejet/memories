@@ -10,6 +10,8 @@
         :required="true"
         :label="t('memories', 'Album name')"
         :label-visible="true"
+        :error="Boolean(albumNameError)"
+        :helper-text="albumNameError"
       />
       <NcTextField
         name="location"
@@ -35,7 +37,7 @@
           v-if="sharingEnabled && !editMode"
           :aria-label="t('memories', 'Go to the add collaborators view.')"
           variant="secondary"
-          :disabled="albumName.trim() === '' || loading"
+          :disabled="albumName.trim() === '' || Boolean(albumNameError) || loading"
           @click="showCollaboratorView = true"
         >
           <template #icon>
@@ -43,7 +45,12 @@
           </template>
           {{ t('memories', 'Add collaborators') }}
         </NcButton>
-        <NcButton :aria-label="saveText" variant="primary" :disabled="!albumName.trim() || loading" @click="submit()">
+        <NcButton
+          :aria-label="saveText"
+          variant="primary"
+          :disabled="!albumName.trim() || Boolean(albumNameError) || loading"
+          @click="submit()"
+        >
           <template #icon>
             <XLoadingIcon v-if="loading" />
             <Send v-else />
@@ -74,7 +81,7 @@
       <NcButton
         :aria-label="saveText"
         variant="primary"
-        :disabled="albumName.trim() === '' || loading"
+        :disabled="albumName.trim() === '' || Boolean(albumNameError) || loading"
         @click="submit(collaborators)"
       >
         <template #icon>
@@ -91,6 +98,7 @@
 import { computed, ref, useTemplateRef, onMounted, nextTick } from 'vue';
 
 import { showError } from '@services/utils/dialog';
+import { InvalidFilenameError, validateFilename } from '@nextcloud/files';
 import NcButton from '@nextcloud/vue/components/NcButton';
 import NcTextField from '@nextcloud/vue/components/NcTextField';
 
@@ -135,6 +143,31 @@ const saveText = computed(() => (editMode.value ? t('memories', 'Save') : t('mem
 /** Whether sharing is enabled. */
 const sharingEnabled = computed(() => true); // todo
 
+/**
+ * Validation error for the album name, if any.
+ * The name becomes a folder name on the server, so it must satisfy the
+ * server's filename rules (e.g. forbidden_filename_characters), otherwise
+ * adding photos to the album fails later. Only names that will be written
+ * are checked: editing the location of an existing album whose name is
+ * already invalid on this server must stay possible, as must renaming it
+ * to a valid name.
+ */
+const albumNameError = computed(() => {
+  const name = albumName.value;
+  if (!name.trim() || props.album?.basename === name) {
+    return '';
+  }
+  try {
+    validateFilename(name);
+    return '';
+  } catch (e) {
+    if (e instanceof InvalidFilenameError) {
+      return t('memories', 'Invalid album name: "{segment}" is not allowed.', { segment: e.segment });
+    }
+    throw e;
+  }
+});
+
 onMounted(() => {
   if (props.album) {
     albumName.value = props.album.basename;
@@ -150,9 +183,8 @@ function submit(collaborators: any[] = []) {
     return;
   }
 
-  // Validate the album name, it shouldn't contain any slash
-  if (albumName.value.includes('/')) {
-    showError(t('memories', 'Invalid album name; should not contain any slashes.'));
+  if (albumNameError.value) {
+    showError(albumNameError.value);
     return;
   }
 

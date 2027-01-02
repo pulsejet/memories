@@ -16,6 +16,8 @@
         :required="true"
         autofocus="true"
         :placeholder="t('memories', 'Name of the album')"
+        :error="Boolean(albumNameError)"
+        :helper-text="albumNameError"
       />
     </template>
 
@@ -30,7 +32,7 @@
       <NcButton
         :aria-label="t('memories', 'Save collaborators for this album.')"
         variant="primary"
-        :disabled="loadingAddCollaborators"
+        :disabled="loadingAddCollaborators || !albumName.trim() || Boolean(albumNameError)"
         @click="save(collaborators)"
       >
         <template #icon>
@@ -49,6 +51,7 @@ import { computed, ref, useTemplateRef, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import { showError } from '@services/utils/dialog';
+import { InvalidFilenameError, validateFilename } from '@nextcloud/files';
 
 import NcButton from '@nextcloud/vue/components/NcButton';
 import NcTextField from '@nextcloud/vue/components/NcTextField';
@@ -81,6 +84,28 @@ const loadingAddCollaborators = ref(false);
 const abort = useAbort();
 
 const showEditFields = computed(() => album.value?.basename?.startsWith('.link-'));
+
+/**
+ * Validation error for the new album name, if any. The name becomes a
+ * folder name on the server, so it must satisfy the server's filename
+ * rules (e.g. forbidden_filename_characters), otherwise adding photos
+ * to the album fails later.
+ */
+const albumNameError = computed(() => {
+  const name = albumName.value;
+  if (!name.trim() || !album.value || album.value.basename === name) {
+    return '';
+  }
+  try {
+    validateFilename(name);
+    return '';
+  } catch (e) {
+    if (e instanceof InvalidFilenameError) {
+      return t('memories', 'Invalid album name: "{segment}" is not allowed.', { segment: e.segment });
+    }
+    throw e;
+  }
+});
 
 console.assert(!_m.modals.albumShare, 'AlbumShareModal created twice');
 _m.modals.albumShare = open;
@@ -121,6 +146,10 @@ function cleanup() {
 
 async function save(collaboratorsIn: any[]) {
   if (!album.value) return;
+  if (albumNameError.value) {
+    showError(albumNameError.value);
+    return;
+  }
   const { basename } = album.value;
   const signal = abort.renew();
   try {
