@@ -99,5 +99,8 @@ jobs:
       - name: Run vue-tsc
         run: make js-lint
 
+      - name: Run JS unit tests
+        run: make js-test
+
       - name: Run Prettier
         run: make js-format-check

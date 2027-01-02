@@ -33,6 +33,9 @@ js-init:
 js-lint:
 	npx vue-tsc --noEmit
 
+js-test:
+	npx tsx --test tests/js-unit/*.test.ts
+
 PRETTIER_PATHS = src e2e scripts/*.ts webpack*.ts playwright.config.ts
 
 js-format:
@@ -50,7 +53,7 @@ build-js-production:
 watch-js:
 	npm run watch
 
-.PHONY: js-lint js-format js-format-check build-js build-js-production watch-js
+.PHONY: js-lint js-test js-format js-format-check build-js build-js-production watch-js
 
 # 4. Lint
 format: php-format js-format
